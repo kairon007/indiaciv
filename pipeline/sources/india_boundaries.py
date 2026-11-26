@@ -5,6 +5,12 @@ community. The publisher states the licence for this layer as Creative Commons A
 2.5 India (CC BY 2.5 IN) and reports boundaryYear 2011, although it carries all 36 current
 units (Telangana, Ladakh and the merged Dadra and Nagar Haveli and Daman and Diu included).
 Both facts are printed in the Almanac.
+
+Each unit's "code" is the publisher's own shapeISO, which is not ISO 3166-2:IN: it spells
+Mizoram "IN-MA" and Uttarakhand "IN-UK" (ISO "IN-MZ" and "IN-UT"). Key on "abbr" instead.
+
+process() asserts that the layer still holds every unit the ABBR table knows, so a renamed or
+dropped unit fails the build loudly instead of vanishing from the map.
 """
 
 from __future__ import annotations
@@ -99,9 +105,12 @@ class IndiaBoundaries(Source):
             props = feat.get("properties") or {}
             name = props.get("shapeName")
             if not name:
+                print(f"    ! skipping a feature with no shapeName: {props.get('shapeISO') or props}")
                 continue
-            rings = geojson_rings(feat["geometry"])
+            geom = feat.get("geometry")
+            rings = geojson_rings(geom) if geom else []
             if not rings:
+                print(f"    ! skipping {name}: the feature has no geometry rings")
                 continue
             states.append({
                 "code": props.get("shapeISO") or name[:2].upper(),
@@ -111,6 +120,20 @@ class IndiaBoundaries(Source):
                 "rings": rings,
             })
         states.sort(key=lambda s: s["name"])
+        # A unit that silently drops out of the layer, or a name the tables do not know,
+        # must fail the build, not the map.
+        names = {s["name"] for s in states}
+        missing = sorted(set(ABBR) - names)
+        unknown = sorted(names - set(ABBR))
+        assert len(states) == len(ABBR), (
+            f"expected {len(ABBR)} states and union territories, got {len(states)}"
+            + (f"; not in the layer: {', '.join(missing)}" if missing else "")
+            + (f"; not in the ABBR table: {', '.join(unknown)}" if unknown else "")
+        )
+        assert not unknown, (
+            "units not in the ABBR table, so their code and year are unknown: "
+            + ", ".join(unknown)
+        )
         return {
             "vintage": "geoBoundaries gbOpen IND ADM1 (DataMeet India community)",
             "_files": [FILE, "india_adm1_meta.json"],
