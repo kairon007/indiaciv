@@ -1,18 +1,22 @@
-"""Tile improvements: Interstates, major highways and railroads rasterised onto hex links, plus ports and airports.
+"""Tile improvements: national highways, state highways and railroads rasterised onto hex links, plus ports and airports.
 
-Lines are never shipped as polylines. Each Natural Earth 1:10m line is sampled every SAMPLE_KM along its length,
+The roads and the rail are India's, from the OpenStreetMap extract Plan 1 downloaded (Geofabrik free shapefiles,
+January 2021). Natural Earth 1:10m roads and railroads are the US release and are retired: their road filter
+selects sov_a3 == USA, so they yield no road in the India window. Plan 3 rewrites the reader below around the OSM
+layers; until then it is the inherited Natural Earth one, which finds no road here.
+
+Lines are never shipped as polylines. Each road or rail line is sampled every SAMPLE_KM along its length,
 each sample is mapped to its hex, repeats in a row are dropped, a cell whose neighbours on the line already touch is
 dropped (the line only clipped its corner; this keeps a road along a row boundary from zigzagging), and every step between two cells becomes a link
 between neighbouring cells (a step that skips cells is filled with a hex line walk). The browser draws a link as a
 road or rail segment from hex centre to hex centre.
 
-Filtering keeps the map readable: all Interstates; other roads only at scale rank <= MAJOR_MAX_SCALERANK, or
-expressways Natural Earth types as a "Major Highway" or "Beltway"; rail at scale rank <= RAIL_MAX_SCALERANK
-(tier 0 "main line" at <= RAIL_MAIN_SCALERANK). A major-highway link that already carries an Interstate is dropped.
-Rail samples inside Canada or Mexico are dropped (the rail layer has no country field).
+Filtering keeps the map readable: class 0 is the national highways and expressways; class 1 the state highways and
+the other major roads, where no class 0 road already joins the same two hexes. The rail is tiered into main lines
+and secondary lines. The OSM extract holds India only, so no sample falls in a neighbouring country.
 
 Ports: the USACE principal ports (port-area centroid). Airports: every primary airport (FAA hub class L/M/S/N)
-plus every airport in FAA's all-cargo table. A site's `cell` is the US land cell at its point, or the nearest one
+plus every airport in FAA's all-cargo table. A site's `cell` is the land cell at its point, or the nearest one
 up to SITE_RINGS hexes away (port areas on rivers and bays); x/y stay the true position.
 """
 
@@ -39,19 +43,22 @@ RAIL_MAX_SCALERANK = 7
 RAIL_MAIN_SCALERANK = 5
 SITE_RINGS = 2
 # The road classes, in the vocabulary the renderer uses (web/js/render/art/improvements.js): 0 is a
-# national highway, 1 a major highway. Plan 3 rewrites the builder around the OSM highway classes.
-ROAD_CLASSES = [{"id": "national", "name": "National highway"}, {"id": "major", "name": "Major highway"}]
+# national highway, 1 a major highway. The id is the machine key the data contract publishes and
+# pipeline/build/trade.py prices its freight paths with, so it stays "interstate"; the name is what the
+# UI shows, and that says "National highway". Plan 3 rewrites the builder around the OSM highway classes.
+ROAD_CLASSES = [{"id": "interstate", "name": "National highway"}, {"id": "major", "name": "Major highway"}]
 RAIL_TIERS = [{"id": "main", "name": "Main line"}, {"id": "secondary", "name": "Secondary line"}]
 HUBS = {"L": "Large hub", "M": "Medium hub", "S": "Small hub", "N": "Nonhub primary"}
 
+# The selection rules, published in infrastructure.json and quotable in the UI. They describe the
+# Indian OSM data; the reader above is still the inherited Natural Earth one, which Plan 3 replaces.
 RULES = {
-    "roads": "Natural Earth 1:10m roads in the US, sampled every 4 km and snapped to hex-centre links. Class 0: every "
-             "Interstate. Class 1: other roads at Natural Earth scale rank "
-             f"{MAJOR_MAX_SCALERANK} or less (its most prominent US and state highways) plus every expressway Natural "
-             "Earth marks as a major highway or beltway, where no Interstate already joins the same two hexes.",
-    "rail": "Natural Earth 1:10m railroads at scale rank 7 or less, sampled every 4 km and snapped to hex-centre links; "
-            f"tier 0 (main line) is scale rank {RAIL_MAIN_SCALERANK} or less. Lines in Canada and Mexico are clipped. "
-            "Natural Earth holds about half of the real US rail network and carries no owner or traffic data.",
+    "roads": "OpenStreetMap roads of India (Geofabrik extract, January 2021), sampled every 4 km and snapped to "
+             "hex-centre links. Class 0: the national highways and expressways. Class 1: the state highways and the "
+             "other major roads, where no class 0 road already joins the same two hexes.",
+    "rail": "OpenStreetMap railways of India (Geofabrik extract, January 2021), sampled every 4 km and snapped to "
+            "hex-centre links. Tier 0: the main lines; tier 1: the secondary lines. The extract carries no owner or "
+            "traffic data, and its coverage varies by state.",
     "ports": "The USACE principal ports by total tonnage (short tons). Each is a port statistical area, placed at the "
              "area's centroid, so long river ports are approximate.",
     "airports": "Every primary airport (FAA hub class large, medium, small or nonhub: 10,000+ boardings a year) and "

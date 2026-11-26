@@ -378,7 +378,7 @@ export function createUi(app, { toast, onLayout }) {
  *   text / emoji. `set(on)` is yours: flip your layer's state (its visible()/sig() then change and the static map
  *   re-renders; main also calls app.requestDraw()). `default` is the state when the URL says nothing (defaults to
  *   get() at the time of adding).
- *   The URL hash key `layers` lists the toggles that are on (`#layers=roads,rail,military`; `layers=none` = all
+ *   The URL hash key `layers` lists the toggles that are on (`#layers=roads,rail`; `layers=none` = all
  *   off) and is written only while some toggle differs from its default; a toggle added after the page loaded is
  *   set from the current hash right away. Calling it again with the same id replaces the toggle.
  * app.ui.setMapToggle(id, on) → bool       switch one from code, as the menu would (false if no such toggle)
@@ -434,7 +434,7 @@ export function createMapToggles({ dock, after, area, hash, onChange }) {
     btn.setAttribute("aria-haspopup", "true");
     btn.setAttribute("aria-expanded", "false");
     btn.setAttribute("aria-controls", "map-layers-pop");
-    btn.title = "Map layers: roads, rail, military and more";
+    btn.title = "Map layers";
     dock.insertBefore(btn, after && after.parentNode === dock ? after.nextSibling : dock.firstChild);
     pop = document.createElement("div");
     pop.id = "map-layers-pop";
@@ -476,6 +476,9 @@ export function createMapToggles({ dock, after, area, hash, onChange }) {
     const nOn = list.filter(isOn).length;
     btn.classList.toggle("active", nOn > 0);
     btn.setAttribute("aria-label", `Map layers (${nOn} of ${list.length} on)`);
+    // The tooltip names the layers that are actually registered, so it cannot go stale: the Military
+    // layer is gone and the trade routes arrive with the file behind them.
+    btn.title = list.length ? `Map layers: ${list.map((t) => t.label).join(", ")}` : "Map layers";
     btn.innerHTML = `${glyph("terrain", 15)}<span>Map</span>${nOn ? `<b class="ml-count">${nOn}</b>` : ""}`;
     if (pop.hidden) return;
     pop.innerHTML = `<div class="ml-head">Map layers</div>` + list.map((t) => {

@@ -518,6 +518,11 @@ Tile improvements: roads and rail rasterised onto hex links (no polylines), plus
 `pipeline/build/infrastructure.py` from `natural_earth_roads` (NE 1:10m roads + railroads, pinned v5.1.2), `usace_ports`
 and `faa_airports` (both in `pipeline/sources/transport_hubs.py`). About 200 kB.
 
+The roads and the rail are India's, from the OpenStreetMap extract Plan 1 downloaded (Geofabrik free shapefiles, January
+2021). The Natural Earth source named above is the US release and is retired — its road filter selects `sov_a3 == USA`,
+so it yields no road in the India window — and Plan 3 rewrites the reader around the OSM layers; until then the `sources`
+list below still names it.
+
 ```jsonc
 {
   "version": 1,
@@ -525,10 +530,10 @@ and `faa_airports` (both in `pipeline/sources/transport_hubs.py`). About 200 kB.
               "airports": "FAA CY2025 enplanements, CY2025 all-cargo"},
   "sources": ["natural_earth_roads", "usace_ports", "faa_airports"],
   "rules": {"roads": "…", "rail": "…", "ports": "…", "airports": "…"},   // selection rules, quotable in the UI
-  "road_classes": [{"id": "interstate", "name": "Interstate"}, {"id": "major", "name": "Major highway"}],
+  "road_classes": [{"id": "interstate", "name": "National highway"}, {"id": "major", "name": "Major highway"}],
   "rail_tiers": [{"id": "main", "name": "Main line"}, {"id": "secondary", "name": "Secondary line"}],
   "hubs": {"L": "Large hub", "M": "Medium hub", "S": "Small hub", "N": "Nonhub primary"},
-  "roads": [[3721, 3722, 0, "I-95"]],   // [cell a, cell b, class index, route name or null]; a < b, neighbours, unique pair
+  "roads": [[3721, 3722, 0, "NH 44"]],   // [cell a, cell b, class index, route name or null]; a < b, neighbours, unique pair
   "rail": [[3721, 3845, 0]],            // [a, b, tier index]; a < b, neighbours, unique pair
   "ports": [{"id": "2031", "name": "Houston Port Authority", "type": "coastal|great_lakes|inland", "rank": 1,
              "tons": 309531236, "domestic": …, "foreign": …, "imports": …, "exports": …, "year": 2023,   // short tons
@@ -539,14 +544,15 @@ and `faa_airports` (both in `pipeline/sources/transport_hubs.py`). About 200 kB.
 }
 ```
 
-* **Links** join **neighbouring** cells, at least one end on US land (`owner >= 0`) and neither end foreign land
+* **Links** join **neighbouring** cells, at least one end on land (`owner >= 0`) and neither end foreign land
   (`owner == -2`). Each line is sampled every 4 km, gaps are filled by a hex line walk, and a cell the line only clips
   at a corner is dropped (so a road along a row boundary does not zigzag). A pair appears once, with its best class
-  (an Interstate link is never also a major link). Rail samples inside Canada or Mexico are dropped.
-* **Road classes**: 0 = every NE road with `level == "Interstate"`; 1 = other roads at NE scale rank ≤ 6 plus
-  expressways typed "Major Highway"/"Beltway". Route names: `I-95`, `US 101`, or the NE name for state roads; where
-  several routes share a link the lowest number wins. **Rail tiers**: 0 = NE scale rank ≤ 5, 1 = 6–7.
-  Natural Earth road and rail work is map art, not statistics (older alignment, about half the real rail network).
+  (a national-highway link is never also a major link). Samples in a neighbouring country are dropped.
+* **Road classes**: 0 = the national highways and expressways; 1 = the state highways and the other major roads, where
+  no class 0 road already joins the same two hexes. Route names are the road's own number where the source gives one
+  (`NH 44`), and null where it does not. **Rail tiers**: 0 = the main lines, 1 = the secondary lines.
+  The OSM extract is map art, not statistics: generalised line work with no traffic counts, no ownership and no
+  service level, and coverage that varies by state.
 * **Ports**: USACE principal ports in the lower 48 (port-area centroid; long river ports are approximate). **Airports**:
   every primary airport (`hub` L/M/S/N) plus every airport in FAA's all-cargo table (`hub` null if not primary),
   placed by FAA id with the NASR airport master. `enplanements` null when the airport is only in the cargo table;
@@ -591,8 +597,8 @@ Freight "trade routes" between FAF5 zones (`faf5`), domestic flows only (`trade_
 * **Routes**: only flows between FAF parts in **different states** count, the two zones may share no state, and their
   anchors must be ≥ 250 km apart; both directions are summed; the 40 largest by value are kept. `modes` are value
   shares (sum to 1). `top_commodity` is the largest SCTG2 by value among each part pair's top 5. `path` is a chain of
-  neighbouring cells from `a`'s anchor to `b`'s along the cheapest road links (Interstate < major < rail < cross-country
-  < water steps): a drawing aid, not data (FAF assigns no route).
+  neighbouring cells from `a`'s anchor to `b`'s along the cheapest road links (national highway < major < rail <
+  cross-country < water steps): a drawing aid, not data (FAF assigns no route).
 * Values are FAF model estimates in **million current dollars** (`value_musd`) and **thousand short tons** (`tons_k`), as
   FAF publishes them; say so in the UI. Pipeline-dominated routes (crude, gas) are real and should get their own style.
 

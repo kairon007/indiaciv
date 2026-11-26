@@ -16,8 +16,8 @@ state. Here:
 
 Each zone is anchored on its biggest city's banner cell (cities.json), or for a rest-of-state zone with no city
 in cities.json, the land cell nearest the middle of its districts. Each route has a `path` of neighbouring cells
-along the road links in infrastructure.json (Interstates preferred, a cross-country step where no road joins):
-FAF says where freight starts and ends, not which way it went, so the path is a drawing aid, not data.
+along the road links in infrastructure.json (national highways preferred, a cross-country step where no road
+joins): FAF says where freight starts and ends, not which way it went, so the path is a drawing aid, not data.
 """
 
 from __future__ import annotations
@@ -41,7 +41,11 @@ PARTNERS = 5
 OFF_MAP = {"02", "15"}  # Alaska, Hawaii (state FIPS)
 MODES = [("truck", "Truck"), ("rail", "Rail"), ("water", "Water"), ("air", "Air (incl. truck-air)"),
          ("multiple", "Multiple modes and mail"), ("pipeline", "Pipeline"), ("other", "Other and unknown")]
-# Path costs per hex step: Interstate, major highway, rail-only, cross-country land, water.
+# Path costs per hex step: the road classes, by the id the data contract publishes in
+# infrastructure.json, then rail-only, cross-country land and water. The two road keys are exactly the ids
+# infrastructure.py emits ("interstate" is the stable machine key of the national-highway class, whose
+# display name is "National highway"), so a lookup either finds its class or fails loudly — never a
+# default that prices one class as another.
 STEP_COST = {"interstate": 1.0, "major": 1.4, "rail": 1.8, "land": 4.0, "water": 10.0}
 
 RULE = (f"The {TOP_N} largest domestic freight flows by value between FAF zones in different states (no state in "
@@ -169,6 +173,21 @@ def aggregate(faf: dict, parts_state: dict, zone_of: dict):
 # ------------------------------------------------------------------ paths
 
 
+def road_cost(classes: list[str], cls: int) -> float:
+    """The step cost of one road link, from its class index and the published class ids.
+
+    An unknown class id, or a class index outside the published list, is a broken data contract and not a
+    default to fall back on: priced as the next class down, a national highway would cost the same as a
+    state highway and every freight path would be drawn along the wrong roads.
+    """
+    if not 0 <= cls < len(classes):
+        raise ValueError(f"road class index {cls} is not one of the {len(classes)} published classes {classes}")
+    cid = classes[cls]
+    if cid not in STEP_COST:
+        raise KeyError(f"road class {cid!r} has no step cost; STEP_COST knows {sorted(STEP_COST)}")
+    return STEP_COST[cid]
+
+
 def road_graph(infra: dict | None) -> dict:
     cost = {}
     if not infra:
@@ -177,7 +196,7 @@ def road_graph(infra: dict | None) -> dict:
     for a, b, *_ in infra.get("rail", []):
         cost[(a, b)] = STEP_COST["rail"]
     for a, b, cls, *_ in infra.get("roads", []):
-        cost[(a, b)] = min(cost.get((a, b), 99), STEP_COST.get(classes[cls] if cls < len(classes) else "major", 1.4))
+        cost[(a, b)] = min(cost.get((a, b), 99), road_cost(classes, cls))
     return cost
 
 
