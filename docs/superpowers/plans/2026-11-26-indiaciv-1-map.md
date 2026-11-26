@@ -1729,14 +1729,14 @@ FCLASS = {
 COVER = [
     (1, "forest_deciduous", "Deciduous forest", "#4f7a35", "not produced in Stage 1: OSM landuse carries no species split"),
     (2, "forest_evergreen", "Conifer forest", "#2f5a3a", "not produced in Stage 1: OSM landuse carries no species split"),
-    (3, "forest_mixed", "Forest", "#43703f", "OSM landuse 'forest' and natural 'tree'. Keyed forest_mixed to match the contract; OSM cannot split species"),
+    (3, "forest_mixed", "Forest", "#43703f", "OSM landuse 'forest' and natural 'tree' and 'wood'. Keyed forest_mixed to match the contract; OSM cannot split species"),
     (4, "scrub", "Scrub & desert", "#c9b07a", "OSM landuse 'scrub', 'heath', 'tundra' and 'desert'"),
     (5, "grassland", "Grassland", "#a9b35a", "OSM landuse 'park', 'grass', 'recreation_ground', 'meadow', 'allotments' and 'village_green'"),
     (6, "pasture", "Pasture", "#8fb04e", "OSM landuse 'pasture'. Not produced in Stage 1: no 'pasture' polygon in the extract"),
     (7, "cropland", "Cropland", "#c2b84e", "OSM landuse 'farmland', 'orchard', 'farmyard', 'vineyard' and 'greenhouse_horticulture'"),
     (8, "wetland", "Wetland", "#4f8a6e", "OSM landuse 'wetland' and 'marsh'. Not produced in Stage 1: neither appears in the extract"),
     (9, "urban", "Urban", "#8a8378", "OSM landuse 'residential', 'industrial', 'commercial', 'military' and 'retail'"),
-    (10, "barren", "Barren", "#bfae95", "OSM landuse 'quarry', 'landfill', 'brownfield' and 'construction'; natural 'beach' and 'sand'"),
+    (10, "barren", "Barren", "#bfae95", "OSM landuse 'quarry', 'landfill', 'brownfield' and 'construction'; natural 'beach', 'sand' and 'bare_rock'"),
     (11, "ice", "Ice & snow", "#e8eef2", "OSM natural 'glacier'"),
 ]
 
