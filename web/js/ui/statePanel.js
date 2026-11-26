@@ -32,9 +32,12 @@ export function openStatePanel(idx, ctx) {
             <span class="cr-pop">${popShort(c.population)}</span><span class="cr-go" aria-hidden="true">›</span></button>`;
         })
         .join("")}</div>`
-    : `<p class="muted">No urban regions in this state's data.</p>`;
+    : `<p class="muted">This data build has no cities yet, so none are listed here.</p>`;
 
   const hasEcon = st.population != null || st.yields;
+  // The ranks come from states.json, and a rank is only shown where a yield tile carries one. Without them there
+  // is no ranking on the panel, so the foot must not promise one.
+  const hasRanks = !!(st.yields && st.ranks && Object.keys(st.ranks).length);
   // The source line needs nation.json (the vintage); without it there is no source to cite.
   const source = nation ? `Source: ${esc(nation.vintage || "")}${nation.gdp_vintage ? `; GDP: ${esc(nation.gdp_vintage)}` : ""}. ` : "";
   showPanel({
@@ -47,10 +50,10 @@ export function openStatePanel(idx, ctx) {
       st.yields && { title: "Yields · rank among states", html: `<div class="yield-grid">${yieldGrid(nation, st.yields, st.ranks, count)}</div>` },
       hasEcon && { title: "Amenities &amp; Housing", html: amenities(st, n) + gdpRow(st) },
       st.jobs && { title: "Top industries · where people work", html: industries(st, nation, 8) },
-      { title: "Biggest cities", html: cityRows },
+      { title: cities.length ? "Biggest cities" : "Cities", html: cityRows },
       !hasEcon && { title: "Data", html: `<p class="muted">State statistics are not in this data build (states.json is missing).</p>` },
     ],
-    foot: `${source}Ranks are among the ${count} mapped states and union territories (1 = largest).`,
+    foot: `${source}${hasRanks ? `Ranks are among the ${count} mapped states and union territories (1 = largest).` : ""}`,
     onClose: ctx.onClose,
     onPedia: ctx.onPedia,
     wire(panel) {

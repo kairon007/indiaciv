@@ -21,6 +21,11 @@ export function initPedia(data) {
   const nation = data.nation || null;
   const vintage = nation?.vintage || "";
   const gdpVintage = nation?.gdp_vintage || "";
+  // Plan 1 ships the map only: no cities.json, no lenses.json, no states.json. The pages below say what the build
+  // has, and the lines that need a file this build lacks are dropped rather than described. Plan 2, when the data
+  // lands, gets the full wording back on its own.
+  const lenses = data.lenses?.lenses || [];
+  const hasCities = !!(data.w?.cityByCell?.size);
   let restoreFocus = null;
 
   const h2 = (ic, fb, text) => `<h2>${icon(ic, fb, { size: 24 })}<span>${esc(text)}</span></h2>`;
@@ -34,30 +39,35 @@ export function initPedia(data) {
       <p>India is projected (Albers equal-area) and cut into ${data.world.grid.cols}×${data.world.grid.rows}
       hexes, each ${data.world.grid.radius * 2} km corner to corner. Each hex belongs to the state or union
       territory and the district under its centre. Terrain comes from elevation samples inside each hex.</p>
-      <p class="muted">This data build has no cities yet, so none are drawn on the map.</p>
+      ${hasCities ? "" : `<p class="muted">This data build has no cities yet, so none are drawn on the map.</p>`}
       <h4>Controls</h4>
       <p>Drag or arrow keys / WASD to pan · scroll, +/– or double-click to zoom · click a state to open it ·
-      / or ⌘K to search · L to cycle lenses · R to show or hide resources · ? for all shortcuts · Esc to close.</p>
-      <p>The address bar always holds a link to what you're looking at (lens, selection and view); use <i>Share</i> to copy it
+      / or ⌘K to search · ? for all shortcuts · Esc to close.</p>
+      <p>The address bar always holds a link to what you're looking at (${lenses.length ? "lens, " : ""}selection and view); use <i>Share</i> to copy it
       or to download a picture.</p>`,
-    Yields: () => `
+    Yields: () => {
+      // Without nation.json there are no yields, no amenities and no housing figures: the page says so instead of
+      // defining measures this build cannot show.
+      if (!nation) return `${h2("y-production", "⚙️", "Yields")}<p class="muted">This data build has no nation.json yet, so the national yields are not listed.</p>`;
+      return `
       ${h2("y-production", "⚙️", "Yields")}
       <p>Civilization's yields mapped onto real measures. Job-based yields count <i>residents</i> employed in an industry
       (where workers live, not where they work). <b>Gold is GDP</b>: output per year, counted where the work is done.</p>
-      ${nation ? `<table>${nation.yields.map((y) => `<tr><td class="ic" style="color:${esc(y.color)}">${glyph(y, 26)}</td><td><b style="color:${esc(y.color)}">${esc(y.label)}${y.key === "gold" ? " (GDP)" : ""}</b><br>${esc(y.description)}</td></tr>`).join("")}</table>`
-        : `<p class="muted">This data build has no nation.json yet, so the national yields are not listed.</p>`}
+      <table>${nation.yields.map((y) => `<tr><td class="ic" style="color:${esc(y.color)}">${glyph(y, 26)}</td><td><b style="color:${esc(y.color)}">${esc(y.label)}${y.key === "gold" ? " (GDP)" : ""}</b><br>${esc(y.description)}</td></tr>`).join("")}</table>
       <h4>Amenities &amp; housing</h4>
       <p>Unemployment = unemployed ÷ civilian labour force. Rent ÷ income = median gross rent × 12 ÷ median household
-      income: a rough affordability signal, not a household-level burden rate.</p>`,
+      income: a rough affordability signal, not a household-level burden rate.</p>`;
+    },
     States: () => `
       ${h2("terrain", "🗺️", "States")}
-      <p>Click any land hex without a city to open its state. A state's numbers are the state totals and medians from the
-      same tables as the cities${vintage ? ` (${esc(vintage)}${gdpVintage ? `; GDP from ${esc(gdpVintage)}` : ""})` : ""},
+      <p>Click any land hex${hasCities ? " without a city" : ""} to open its state.</p>
+      ${data.states ? `
+      <p>A state's numbers are the state totals and medians from the same tables as the cities${vintage ? ` (${esc(vintage)}${gdpVintage ? `; GDP from ${esc(gdpVintage)}` : ""})` : ""},
       not the sum of its cities, so rural areas count too.</p>
-      <p><b>Ranks</b> ("#3 of 36") compare the 36 states and union territories; 1 is the largest.</p>
+      <p><b>Ranks</b> ("#3 of ${data.states.length}") compare the ${data.states.length} states and union territories; 1 is the largest.</p>
       <p>Urban regions that cross state lines are listed under every state they touch, with their
-      whole-region numbers.</p>
-      ${data.states ? "" : `<p class="muted">This data build has no states.json, so state panels show names and cities only.</p>`}`,
+      whole-region numbers.</p>`
+        : `<p class="muted">This data build has no states.json yet, so state panels show the state's name and code only.</p>`}`,
     Terrain: () => {
       const t = data.w?.tables || resolveTables(data.world.tables);
       const hasCover = Array.isArray(data.world.cover);
@@ -83,7 +93,11 @@ export function initPedia(data) {
       <p class="muted">Foreign land (Pakistan, China, Nepal, Bhutan, Bangladesh, Myanmar and Sri Lanka) is drawn under a light fog:
       it is shown for context and not mapped in detail.</p>`;
     },
-    Lenses: () => `
+    Lenses: () => {
+      // No lenses.json in this build: there is nothing to recolour the map by, so the page does not describe the
+      // mechanism (or the legend that comes with it).
+      if (!lenses.length) return `${h2("layers", "▤", "Lenses")}<p class="muted">This data build has no lenses yet, so the map cannot be recoloured by one measure.</p>`;
+      return `
       ${h2("layers", "▤", "Lenses")}
       <p>Lenses recolour the map by one measure, built from district data (${esc(data.lenses.vintage)}). Each hex is sampled
       at 7 points. A district covering some of them is assumed to cover that share of the hex. Small dense districts that no
@@ -99,7 +113,8 @@ export function initPedia(data) {
           <i class="le-ramp" style="background:linear-gradient(90deg, ${(l.ramp || []).map(esc).join(",")})"></i>
           <span class="muted">Scale: ${esc(l.scale)}, ${l.domain[0].toLocaleString()}–${l.domain[1].toLocaleString()} ${esc(l.unit)}${
             l.higher_is === "good" ? " · higher is better" : l.higher_is === "bad" ? " · higher is worse" : ""}${l.source ? " · " + esc(srcName(l.source)) : ""}</span></p></div></div>`).join("")}`;
-      }).join("")}`,
+      }).join("")}`;
+    },
     Resources: () => {
       const r = data.resources;
       if (!r?.types?.length) return `${h2("resources", "⛏️", "Resources")}<p class="muted">This data build has no resources layer.</p>`;

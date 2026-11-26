@@ -205,13 +205,14 @@ class _DevServer(http.server.ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
-def dev_server(port=8765):
+def dev_server(port=8765, handler=_DevHandler):
     """The dev server, bound and ready: `serve_forever()` in a thread, `shutdown()` to stop it.
 
-    Port 0 binds an ephemeral port; the chosen one is in `srv.server_address[1]`.
+    Port 0 binds an ephemeral port; the chosen one is in `srv.server_address[1]`. `handler` is the request handler
+    class, so a caller (a test) can use the same server with its own handler.
     """
-    handler = functools.partial(_DevHandler, directory=str(WEB))
-    return _DevServer(("127.0.0.1", port), handler)
+    request_handler = functools.partial(handler, directory=str(WEB))
+    return _DevServer(("127.0.0.1", port), request_handler)
 
 
 def cmd_serve(port=8765):

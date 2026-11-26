@@ -4,6 +4,9 @@ import { icon } from "../ui/icon.js";
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
 const MOD = isMac ? "⌘" : "Ctrl";
 
+// Plan 1 ships the map only: there is no cities.json, lenses.json or resources.json yet, so the rows for those
+// features say so instead of listing a shortcut that does nothing. Plan 2, when the data lands, gives each of them
+// its real wording back (the city screen, the lens cycle, the resource toggle).
 const ROWS = [
   ["Move", [
     [["Drag", "←↑→↓", "WASD"], "Pan the map"],
@@ -13,12 +16,12 @@ const ROWS = [
     [["Minimap"], "Click or drag to jump"],
   ]],
   ["Explore", [
-    [["Click city"], "Open the city screen"],
     [["Click land"], "Open that state"],
-    [["/", `${MOD} K`], "Search cities and states"],
-    [["L", "Shift L"], "Next / previous lens"],
-    [["Legend"], "Hover or drag the scale to show only that range"],
-    [["R"], "Show or hide resources"],
+    [["/", `${MOD} K`], "Search states"],
+    [[], "This data build has no cities yet.", true],
+    [[], "This data build has no lenses yet.", true],
+    [[], "The legend's scale appears with the first lens.", true],
+    [[], "This data build has no resources yet.", true],
   ]],
   ["Panels", [
     [["?"], "This help"],
@@ -35,8 +38,8 @@ export function initHelp() {
     <button class="icon-btn help-close" data-close aria-label="Close help">${icon("close", "✕", { size: 13 })}</button>
     <h2 id="help-title">${icon("help", "?", { size: 22 })}<span>Controls</span></h2>
     <div class="help-cols">${ROWS.map(([title, rows]) => `
-      <section><h3>${title}</h3>${rows.map(([keys, what]) => `
-        <div class="help-row"><span class="keys">${keys.map((k) => `<kbd>${k}</kbd>`).join("")}</span><span>${what}</span></div>`).join("")}
+      <section><h3>${title}</h3>${rows.map(([keys, what, soon]) => `
+        <div class="help-row"><span class="keys">${keys.map((k) => `<kbd>${k}</kbd>`).join("")}</span><span class="${soon ? "muted" : ""}">${what}</span></div>`).join("")}
       </section>`).join("")}</div>
     <p class="help-foot">Every number traces back to public data: open the <b>Almanac</b> for sources.
       The link in the address bar always reopens this exact view.

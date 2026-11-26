@@ -1,4 +1,5 @@
-// Top-bar search over cities and states: prefix matches first, then word-prefix, then substring; ties by population.
+// Top-bar search over the states — and over the cities once cities.json lands: prefix matches first, then
+// word-prefix, then substring; ties by population. This build ships no cities, so only the states are searchable.
 import { esc, popShort } from "../format.js";
 import { icon } from "../ui/icon.js";
 
@@ -12,7 +13,8 @@ export function initSearch(opts) {
   const input = document.getElementById("search-input");
   const box = document.getElementById("search-results");
   if (!input || !box) return { focus() {}, close() {}, get isOpen() { return false; } };
-  // The full placeholder only fits the wide search box; narrower ones say just "Search".
+  // The search box shrinks on small screens (down to 112px, which leaves ~48px of text): "Search states" needs
+  // ~83px, so the narrow box says just "Search".
   const narrow = matchMedia("(max-width: 1120px)");
   const setPlaceholder = () => (input.placeholder = narrow.matches ? "Search" : "Search states");
   setPlaceholder();
@@ -28,6 +30,8 @@ export function initSearch(opts) {
     entries.push({ kind: "state", index, name: s.name, n: norm(s.name), full: norm(s.abbr), abbr: (s.abbr || "").toLowerCase(),
       pop: s.population || 0, sub: "State", label: s.name });
   });
+  // This build has no cities.json, so the empty state must not offer to match a city.
+  const hasCities = entries.some((e) => e.kind === "city");
 
   let results = [];
   let sel = -1;
@@ -64,7 +68,7 @@ export function initSearch(opts) {
 
   function render() {
     if (!results.length) {
-      box.innerHTML = input.value.trim() ? `<div class="sr-empty">No city or state matches “${esc(input.value.trim())}”</div>` : "";
+      box.innerHTML = input.value.trim() ? `<div class="sr-empty">No ${hasCities ? "city or " : ""}state matches “${esc(input.value.trim())}”</div>` : "";
       box.hidden = !input.value.trim();
       input.setAttribute("aria-expanded", String(!box.hidden));
       input.removeAttribute("aria-activedescendant");
