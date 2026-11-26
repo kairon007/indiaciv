@@ -1339,7 +1339,11 @@ In `indiaciv/pipeline/sources/natural_earth.py`, replace `BBOX`:
 BBOX = (66.0, 6.0, 98.0, 38.0)  # lon/lat window around India and the map margin
 ```
 
-And update the `description` to name the neighbours that are drawn as foreign land: Pakistan, China, Nepal, Bhutan, Bangladesh, Myanmar, Sri Lanka and the Maldives.
+And update the `description` to name the neighbours that are drawn as foreign land: Pakistan,
+China, Nepal, Bhutan, Bangladesh, Myanmar and Sri Lanka. **Not** the Maldives — no Maldivian
+ring intersects the window's lat ≥ 6 bound. India itself is excluded from the layer (it is the
+map's own territory), and so is the Siachen Glacier, which Natural Earth carries as its own
+admin-0 entity although it is administered by India.
 
 - [ ] **Step 3: Fetch and process both**
 
@@ -2000,6 +2004,26 @@ India's file. The changes from the US contract are:
 
 Also add a short **Sources** note recording the four new source ids — `india_boundaries`,
 `india_districts`, `osm_vector`, `etopo` — with their publishers and licences.
+
+- [ ] **Step 4b: Decide what an Indian hex on no state outline becomes**
+
+The world builder decides a hex's owner in this order: a state outline, then a foreign country,
+then sea. Natural Earth no longer contains India (Task 7 excluded it, along with the Siachen
+Glacier), so an Indian hex that falls on **no** geoBoundaries state outline now resolves as
+**water**, not as foreign land.
+
+geoBoundaries' ADM1 covers all of India, so this should not happen in practice — but the 2011
+district layer has a real hole: the ~85,835 km² far-north J&K polygon the census marked "not
+enumerated" belongs to no district, and it sits inside the state outline. So the distinction
+that matters is:
+
+- a hex on a state outline but on no district → it is **Indian land with no district**, and must
+  not be drawn as sea;
+- a hex on no state outline at all → a real gap in the coverage, which should be reported.
+
+Make the builder report the second case explicitly (a count, printed), and confirm the first
+case is not being silently turned into water. This is a check you add to the builder, not a
+change to the ownership rule.
 
 - [ ] **Step 5: Add a builder check**
 
