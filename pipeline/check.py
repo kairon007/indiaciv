@@ -205,6 +205,26 @@ def check_world(r: Report, w) -> dict | None:
         ok &= check_cells(r, "world.json cover", w["cover"], n, 0, len(COVER_KEYS) - 1)
     owner_ok = isinstance(owner, list) and len(owner) == n and all(is_int(v) for v in owner)
 
+    # Every Indian hex knows its district. The builder guarantees it (world.py prints "0 Indian hexes
+    # still have no district"), so a hex that owns a state but no district is a broken build: the
+    # name under the hex would be missing and the district lookup would fall back to nothing.
+    district = w.get("district")
+    if owner_ok and isinstance(district, list) and len(district) == n:
+        orphan = [i for i in range(n) if owner[i] >= 0 and district[i] < 0]
+        if orphan:
+            r.fail(f"world.json: {len(orphan)} Indian hexes have no district (cells {_sample(orphan)})")
+
+    # Barren and ice carry no pct group, so the land-cover mix the builder reports never adds up to
+    # 100 %. Say how much of the map they are instead of leaving the remainder unexplained.
+    cover = w.get("cover")
+    if owner_ok and isinstance(cover, list) and len(cover) == n:
+        land = [i for i in range(n) if owner[i] >= 0]
+        barren = sum(1 for i in land if cover[i] == COVER_KEYS.index("barren"))
+        ice = sum(1 for i in land if cover[i] == COVER_KEYS.index("ice"))
+        if barren or ice:
+            r.note(f"world.json: {barren + ice} of the {len(land)} Indian land hexes are barren ({barren}) "
+                   f"or ice ({ice}); those two classes carry no pct group, so the land-cover shares leave them out")
+
     if owner_ok and isinstance(water, list) and len(water) == n:
         wet_land = sum(1 for o, wt in zip(owner, water) if o != -1 and wt != 0)
         dry_water = sum(1 for o, wt in zip(owner, water) if o == -1 and wt == 0)

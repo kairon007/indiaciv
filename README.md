@@ -1,7 +1,7 @@
 # indiaciv: India as a strategy game, built from real data
 
 **Not published yet.** No domain has been chosen for this project, so every address in the app is the placeholder
-`https://example.invalid/indiaciv`. Change all three of them before you put the site on the internet — see
+`https://example.invalid/indiaciv`. Change both of them before you put the site on the internet — see
 [Publishing](#publishing).
 
 A visualizer (not a game) that draws the **real** India like a turn-based strategy map. Hex terrain comes from
@@ -20,15 +20,20 @@ This is **Plan 1 of three**. It is the land, the terrain, the borders and the wa
   projection. 2,026 of them are Indian land, 2,902 are sea and 2,849 are the neighbours' land.
 - **Painted hex terrain.** Relief comes from ETOPO1 (flat, hills, mountains, peaks) and the land cover from ESA
   WorldCover 10 m for 2021. Over the land hexes: cropland 46%, forest 27%, grassland 12%, shrub 5%, built-up 2%,
-  wetland 0.4%.
+  wetland 0.4%, barren 7% and ice 1% — the Thar desert and the Ladakh glaciers (165 of the 2,026 land hexes are
+  barren or ice). The shares are of the land-cover samples in each hex, so they do not add up to exactly 100%.
 - **36 states and union territories**, coloured and named on the map. Every land hex belongs to one of them, except the
   three that are smaller than a 25 km hex — Chandigarh, Dadra and Nagar Haveli and Daman and Diu, and Lakshadweep —
   which own no hex at all and so are neither coloured nor named. Five more own only one to four hexes each.
 - **640 Census-2011 districts**, with their codes and names; hover a hex to read them. Every land hex knows its
-  district. 578 districts own at least one hex; the other 62 are smaller than a 25 km hex and are placed by the
-  sample points that fall inside them. Thirteen are too small even for that and are assigned to their state by the
-  centre of their outline; one — Lakshadweep — sits out in the sea, and the map cannot place it at all.
-- **46 rivers** and the large lakes, from Natural Earth, drawn through the hexes they cross.
+  district. 578 districts own at least one hex; the other 62 own none, because a neighbouring district wins the
+  sample points inside them: a hex takes the district that holds most of its seven sample points, so a small
+  district loses every hex it touches to the neighbour around it. Fourteen are hit by no sample point at all:
+  thirteen are assigned to their state by the centre of their outline, and one — Lakshadweep — sits out in the
+  sea, and the map cannot place it at all.
+- **46 rivers**, from Natural Earth, drawn through the hexes they cross. There is **no lake** on the map: Natural
+  Earth 1:50m holds no Indian lake at this scale — all 18 of the lakes in the map window are in Tibet and Ladakh —
+  so the one hex classed as a lake is Nam Co, outside the border.
 - **The neighbours** — Pakistan, China, Nepal, Bhutan, Bangladesh, Myanmar, Sri Lanka and the countries of the
   north-west — drawn as fogged foreign land, with the sea around the peninsula.
 - **The app shell**: pan and zoom, a URL that remembers the view, share images, keyboard help, an art gallery at
@@ -47,6 +52,10 @@ Being plain about this matters more than a feature list, so:
 - **No wonders.** **Plan 3**.
 - **No Military advisor**, and there will not be one: there is no public Indian equivalent of the military
   installation file that advisor was built on, and shipping a hollow layer would misrepresent the data.
+- **The trailer maker is still the inherited US one.** `/dev/trailer.html` renders a storyboard written for the
+  United States — New York, Seattle, San Jose, the US freight routes — and the files it reads (cities.json,
+  lenses.json, infrastructure.json, trade.json) arrive in **Plan 2** and **Plan 3**. Its title card says so
+  rather than claiming to be an India trailer.
 - **The inherited US source modules are still on disk.** The US federal ones are retired from the registry, so
   `pipeline fetch` does not download those tables, but the modules stay until **Plan 2** replaces the builders that
   read them and deletes them. The Natural Earth 1:10m roads and rail (`natural_earth_roads`) is the last one — two
@@ -66,8 +75,9 @@ Being plain about this matters more than a feature list, so:
 - **Boundaries are the ones published, in the vintage published.** The state layer is the generalised geoBoundaries
   ADM1 layer, whose publisher reports boundary year 2011 while carrying all 36 current units. The district layer is
   the 2011 census. Districts created since 2011 are reconciled geometrically, not redrawn: each hex takes the
-  majority district of the sample points inside it, and a district too small for any hex falls back to the state that
-  holds the centre of its outline. The published crosswalk that will reconcile them by name is **Plan 2**'s work.
+  majority district of the sample points inside it, and a district hit by no sample point at all falls back to the
+  state that holds the centre of its outline. The published crosswalk that will reconcile them by name is
+  **Plan 2**'s work.
 - **Positions are schematic.** A hex is 25 km across and shows the place it covers, not a field of view: a district
   name on a hex means "this hex is mostly in that district", and a hex averages 1,624 km².
 - **Missing data stays missing.** It is null, never 0.
@@ -99,12 +109,12 @@ No domain has been chosen for this project yet, so every address in the app is t
 `https://example.invalid/indiaciv`:
 
 - the social-card and canonical URLs in `web/index.html` (`og:url`, `og:image`, `twitter:image`, `canonical`);
-- `SITE_URL` in `web/js/app/share.js`, which is printed on the share images;
-- the end-card URL in `web/dev/trailer/storyboard.js`.
+- `SITE_URL` in `web/js/app/share.js`, which is printed on the share images.
 
-Change all three to the real address before publishing, so that share cards and share images point at the India site
+Change both to the real address before publishing, so that share cards and share images point at the India site
 and nowhere else. The `indiaciv-source.zip` that the in-app help links to is written by the packaging command, so it
-travels with the package.
+travels with the package. The trailer maker's end card is not on this list: that trailer is still the inherited US
+one and carries the US map's own address.
 
 To rebuild the data from the original publishers:
 
@@ -168,7 +178,7 @@ uv run python -m pipeline list                        # sources and builders (in
 uv run python -m pipeline fetch [source …]            # download raw files (cached; --force re-downloads)
 uv run python -m pipeline process [source …]          # raw → data/interim/<source>.json
 uv run python -m pipeline build [builder …]           # interim → web/data; up-to-date builders are skipped
-uv run python -m pipeline build cities --deps         # …also run the builders `cities` depends on
+uv run python -m pipeline build world --deps          # …also run the builders `world` depends on
 uv run python -m pipeline build --force               # rebuild everything
 uv run python -m pipeline check                       # validate web/data + data-quality report (exit 1 on FAIL)
 uv run python -m pipeline all [--offline]             # fetch + process + build + check
@@ -192,7 +202,7 @@ uv run python -m unittest discover -s tests           # tests
 ## Data sources
 
 All are public and none needs an API key. The Almanac (open it from the top bar) lists the exact files, URLs,
-checksums and caveats for every source the map is built from.
+checksums, sizes and dates for every source the map is built from, and says what each one is used for.
 
 These are the six the map itself is built from:
 
@@ -215,8 +225,8 @@ as farmland — the OSM landuse and natural polygons are only a fallback, for th
 The map is drawn to be fun, but what is on it is real, so it is worth knowing where the game metaphor stops:
 
 - **The boundaries are the published ones.** A hex that shows a district name is mostly in that district. 578 of the
-  640 districts own at least one hex; the other 62 are smaller than a 25 km hex, and are placed by the sample
-  points that fall inside them — thirteen are too small even for that and are placed by the centre of their outline.
+  640 districts own at least one hex; the other 62 own none, because a neighbouring district wins the sample points
+  inside them — thirteen of them are hit by no sample point at all and are placed by the centre of their outline.
 - **The terrain is sampled, not surveyed.** Each hex takes the mean and the spread of the ETOPO1 elevation samples
   inside it, so a hex is a summary of a real hillside, not a measurement of one point.
 - **The land cover is a 2021 snapshot** of ESA WorldCover 10 m, downsampled to a 1 km class grid and sampled on a

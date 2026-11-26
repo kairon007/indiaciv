@@ -89,6 +89,9 @@ export function initPedia(data) {
       <table>${t.relief.map(row).join("")}</table>
       <h4>${icon("r-hydro", "💧", { size: 16 })} Water</h4>
       <table>${t.water.filter((x) => x.id > 0).map(row).join("")}</table>
+      <p class="muted">There is no lake to see: Natural Earth 1:50m holds no Indian lake at this scale — all 18
+      of the lakes in the map window are in Tibet and Ladakh — so the one hex classed <i>Lake</i> is Nam Co, outside
+      the border. The water on this map is the sea and the ${data.world.rivers?.length ?? 0} rivers.</p>
       <h4>Beyond the borders</h4>
       <p class="muted">Foreign land (Pakistan, China, Nepal, Bhutan, Bangladesh, Myanmar and Sri Lanka) is drawn under a light fog:
       it is shown for context and not mapped in detail.</p>`;
@@ -141,7 +144,10 @@ export function initPedia(data) {
         <p>${esc(s.description)}<br>
         <span class="muted">${esc(s.publisher)} · ${esc(s.license)}${s.vintage ? " · " + esc(s.vintage) : ""} ·
         <a href="${esc(s.homepage)}" target="_blank" rel="noopener">homepage</a></span></p>
-        <table>${(s.files || []).map((f) => `<tr><td><code>${esc(f.url)}</code></td><td class="muted" style="white-space:nowrap">${esc((f.retrieved || "").slice(0, 10))}<br>${((f.bytes || 0) / 1e6).toFixed(1)} MB</td></tr>`).join("")}</table>`).join("")}`,
+        <table>
+          <thead><tr><th>URL</th><th>Retrieved · Size</th><th>SHA-256</th></tr></thead>
+          <tbody>${(s.files || []).map((f) => `<tr><td><code>${esc(f.url)}</code></td><td class="muted" style="white-space:nowrap">${esc((f.retrieved || "").slice(0, 10))}<br>${((f.bytes || 0) / 1e6).toFixed(1)} MB</td><td><code>${esc(f.sha256 || "")}</code></td></tr>`).join("")}</tbody>
+        </table>`).join("")}`,
   };
 
   const show = (name) => {

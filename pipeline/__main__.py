@@ -4,7 +4,9 @@
   process [source ...]   raw → data/interim/<source>.json
   build   [builder ...]  interim → web/data/*.json, in dependency order. Up-to-date
                          builders are skipped (--force rebuilds); --deps also runs
-                         the upstream builders of the named ones
+                         the upstream builders of the named ones. A builder this
+                         build has no data for is skipped too, and the reason is
+                         printed
   check                  validate web/data/*.json and print a data-quality report
   all                    fetch + process + build everything, then check
   list                   show sources and builders
@@ -140,10 +142,80 @@ def is_stale(mod: ModuleType) -> bool:
     return max((p.stat().st_mtime for p in inputs), default=0) >= min(p.stat().st_mtime for p in outs)
 
 
+# ---------------------------------------------------------------- skipping builders
+
+
+def _live_source(name: str, live: set[str]) -> str | None:
+    """The live source a requirement names, or None when this build has no such source.
+
+    A source that writes one interim per layer names them after itself, so the longest matching id
+    wins: `osm_vector_landuse` is a layer of `osm_vector`, not a source of its own.
+    """
+    if name in live:
+        return name
+    matches = [i for i in live if name.startswith(f"{i}_")]
+    return max(matches, key=len) if matches else None
+
+
+def _blockers(name: str, builders: dict[str, ModuleType], live: set[str], retired: set[str],
+              skipped: dict[str, list[str]]) -> list[str]:
+    """The requirements of a builder that this build cannot supply, each with the reason.
+
+    A requirement names either a source or another builder's output. It cannot be supplied when the
+    source is retired (inherited from usaciv and set aside in this build), when no source module
+    registers it and there is no data for it either (a requirement whose source was deleted), or when
+    the builder that produces it is itself skipped. Such a builder can never run here, so it is
+    skipped — and the skip says so.
+
+    A builder whose requirements are all live is NOT skipped: if the data it needs is missing, its
+    build() fails loudly on the missing file, which says more than a skip.
+    """
+    producer = {out: n for n, m in builders.items() for out in m.PRODUCES}
+    out: list[str] = []
+    for req in getattr(builders[name], "REQUIRES", []):
+        up = producer.get(req)
+        if up is not None:
+            if up != name and up in skipped:
+                out.append(f"{req} (from the skipped builder {up})")
+            continue
+        if req in retired:
+            out.append(f"{req} (a retired source, inherited from usaciv)")
+        elif _live_source(req, live) is None and not output_path(req).exists():
+            out.append(f"{req} (not a source of this build, and there is no data for it)")
+    return out
+
+
+def plan_skips(builders: dict[str, ModuleType]) -> dict[str, list[str]]:
+    """The builders that cannot run in this build, and why: {builder: [blocked requirement, …]}.
+
+    The still-US builders inherited from usaciv read sources that Plan 1 retired, so they are dead
+    until Plan 2 replaces them. They are skipped rather than left to crash the run, and every skip is
+    printed: a skipped builder must be visible, not silent.
+    """
+    live = set(BY_ID)
+    retired = set(RETIRED_BY_ID)
+    skipped: dict[str, list[str]] = {}
+    changed = True
+    while changed:  # a builder that needs another builder's output is skipped when that one is
+        changed = False
+        for name in builders:
+            if name in skipped:
+                continue
+            blockers = _blockers(name, builders, live, retired, skipped)
+            if blockers:
+                skipped[name] = blockers
+                changed = True
+    return skipped
+
+
 def cmd_build(names, force=False, with_deps=False, builders=None):
     builders = BUILDERS if builders is None else builders
+    skipped = plan_skips(builders)
     for name in select_builders(names, builders, with_deps):
         mod = builders[name]
+        if name in skipped:
+            print(f"[build] {name}: skipped — this build has no {', '.join(skipped[name])}")
+            continue
         if not (force or getattr(mod, "RUN_LAST", False) or is_stale(mod)):
             print(f"[build] {name}: up to date (--force to rebuild)")
             continue
@@ -166,9 +238,11 @@ def cmd_list():
     print("retired sources (inherited from usaciv, not part of this build):")
     for s in RETIRED_SOURCES:
         print(f"  {s.id:20} {s.info.title}")
+    skipped = plan_skips(BUILDERS)
     print("builders (in order):")
     for name, mod in BUILDERS.items():
-        print(f"  {name:20} needs {', '.join(mod.REQUIRES) or '-'}")
+        note = f"  — skipped: no {', '.join(skipped[name])}" if name in skipped else ""
+        print(f"  {name:20} needs {', '.join(mod.REQUIRES) or '-'}{note}")
 
 
 class _DevHandler(http.server.SimpleHTTPRequestHandler):

@@ -51,8 +51,12 @@ export function lensValueAt(lens, t) {
 }
 
 const TERRAIN = { id: null, icon: "terrain", emoji: "🗺️", name: "Terrain" };
-const RECENT_KEY = "civusa.recentLenses";
-const DEFAULT_RECENT = ["density", "income", "bachelors"];
+// This build's own key: the US build's "civusa.recentLenses" is a different project's storage, and a
+// saved list of US lens ids would resolve to nothing here.
+const RECENT_KEY = "indiaciv.recentLenses";
+// The lenses this build has: `density` is the one core lens that exists from the start (Plan 2 adds the
+// rest). A quick-row button must always resolve to a lens that exists.
+const DEFAULT_RECENT = ["density"];
 const BINS = 40;
 const HOVER_HALF = 0.08; // half-width of the hover band, in ramp units
 const QUANT = 80; // band edges snap to 1/80 of the ramp so tiny mouse moves don't re-render the map

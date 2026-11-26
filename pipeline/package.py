@@ -27,6 +27,11 @@ SKIP_SUFFIXES = {".pyc", ".part"}
 # Dev-only pages (art gallery, trailer maker) ship in the source zip but not on the public site.
 SITE_SKIP_DIRS = {"dev"}
 
+# The files the site cannot boot without. The Plan 2 files (cities.json, states.json, nation.json,
+# lenses.json) are not among them: this build ships without them and the app says so, so the site
+# must be packageable before Plan 2 lands.
+REQUIRED_SITE_FILES = ("data/world.json", "index.html")
+
 ZIP_TIME = (2026, 1, 1, 0, 0, 0)
 
 
@@ -55,7 +60,7 @@ def _zip(path: Path, files, base: Path, prefix: str) -> int:
 
 
 def cmd_package() -> None:
-    missing = [p for p in ("data/cities.json", "data/world.json", "index.html") if not (WEB / p).exists()]
+    missing = [p for p in REQUIRED_SITE_FILES if not (WEB / p).exists()]
     if missing:
         raise SystemExit(f"web/ is incomplete ({', '.join(missing)} missing): run `uv run python -m pipeline all` first")
     if SITE.exists():

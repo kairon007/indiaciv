@@ -1,11 +1,17 @@
 // The trailer's storyboard: shots, camera moves and the words on screen. Every number shown comes from web/data at
 // render time (see `facts` below); nothing here is hard-coded data.
 //
+// THIS IS STILL THE usaciv TRAILER. The fork renamed the title to "India" but left every shot on US data (New
+// York, Seattle, San Jose, the US freight-analysis routes), and the shots need files this build does not have
+// (cities.json, lenses.json, infrastructure.json, trade.json), so it cannot render here either way. The title is
+// back on the country the shots actually show, rather than claiming India over US footage. Rebuilding the shots
+// on the India data is Plan 2/Plan 3 work.
+//
 // To re-render with the site's name, edit CONFIG and press Render again.
 export const CONFIG = {
-  title: "India",
+  title: "The United States",
   subtitle: "as a strategy game — built from real public data",
-  url: "example.invalid/indiaciv", // shown big on the end card ("" shows the cta line instead)
+  url: "karpathy.ai/usaciv", // shown big on the end card ("" shows the cta line instead)
   cta: "Open source · link below", // shown on the end card instead while url is empty ("" hides the line)
 };
 

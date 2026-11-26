@@ -156,7 +156,10 @@ export function buildReport(key, { nation, states, cities, lenses, lensVintage }
   const lensId = LENS_FOR[key];
   const lens = lensId && Array.isArray(lenses) ? lenses.find((l) => l.id === lensId) : null;
   if (lens) {
-    const vintage = lens.source && /^acs/i.test(lens.source) && typeof lensVintage === "string" ? lensVintage : "";
+    // The file's vintage is the census vintage only for the census lenses: the Indian census sources
+    // are census_pca, census_pca_sub, census_pca_ua and census_religion. The other lenses come from
+    // their own publishers (NITI, NFHS-5, PLFS, OSM), whose vintage lenses.json does not carry.
+    const vintage = lens.source && /^census_/i.test(lens.source) && typeof lensVintage === "string" ? lensVintage : "";
     rep.lens = { id: lens.id, name: lens.name || lens.id, unit: lens.unit || "", vintage };
   }
 

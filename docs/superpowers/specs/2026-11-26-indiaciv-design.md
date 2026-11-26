@@ -97,8 +97,12 @@ the hex grid, `minimap` and the share-image canvas all re-fit without further ch
 
 ### 5.2 Extent
 
-Mainland + North-East. Excluded from the map: **Andaman & Nicobar Islands**, **Lakshadweep**, and the
+Mainland + North-East. Excluded from the map: **Lakshadweep**, and the
 outermost island territories of Dadra and Nagar Haveli and Daman and Diu.
+
+**Andaman & Nicobar is on the map**, in three hexes at 92.75–93.05°E / 12.39–13.38°N — the real islands — owned by
+the state and by the district **North & Middle Andaman** (3502). It was left out of this section by mistake and the
+shipped data has it.
 
 - Bounding box used for data windows: **lon 67.9 … 97.5, lat 7.9 … 37.3** (with the 200 km map margin
   falling outside it).
@@ -126,9 +130,10 @@ Three layers, three different vintages, each carrying its own date in the UI.
 
 - Source: geoBoundaries `gbOpen/IND/ADM1` (ODbL-1.0, attribution required). Verified: 36 features with
   current names, including Telangana, Ladakh and "Dadra and Nagar Haveli and Daman and Diu".
-- Each state carries a `since` year: 26 unchanged since 1956; **Telangana 2014**; **Jammu & Kashmir and
+- Each state carries a `since` year where this build has a sourced one: **Telangana 2014**; **Jammu & Kashmir and
   Ladakh 2019** (J&K's Ladakh district became a UT); **Dadra and Nagar Haveli and Daman and Diu 2020**
-  (merged).
+  (merged). The other 32 units are `null`: the geoBoundaries ADM1 layer reports 2011 for the whole country and does
+  not date when each unit took its present form, so no single year applies (see `docs/DATA_CONTRACTS.md`).
 - Census 2011 codes (01–35) are mapped onto the current 36 by name. Telangana takes code 36, Ladakh 37.
 - `fips` → `code`; `abbr` stays (IN-AR style ISO codes from geoBoundaries, or a curated 2-letter
   abbreviation where ISO is unhelpful).

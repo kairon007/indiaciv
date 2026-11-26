@@ -29,7 +29,7 @@
 <body>
   <header id="topbar">
     <div class="brand" title="India"><span class="brand-emblem" aria-hidden="true">★</span><span class="brand-text">India</span></div>
-    <div id="yields" class="yields" aria-label="National yields"></div>
+    <div id="yields" class="yields"></div>
     <div class="spacer"></div>
     <div class="search" role="search">
       <span class="search-ic" aria-hidden="true"></span>
@@ -83,5 +83,17 @@
 
   <div id="loading">Surveying the land…</div>
   <script type="module" src="js/main.js"></script>
+  <script type="module">
+    // The top bar's yields region is labelled only once it holds the national figures. This build has no
+    // nation.json, so the region stays empty — and an empty region announced as "National yields" is a
+    // label for nothing.
+    const bar = document.getElementById("yields");
+    const labelYields = () => {
+      if (bar.childElementCount) bar.setAttribute("aria-label", "National yields");
+      else bar.removeAttribute("aria-label");
+    };
+    new MutationObserver(labelYields).observe(bar, { childList: true });
+    labelYields();
+  </script>
 </body>
 </html>

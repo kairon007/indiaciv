@@ -38,7 +38,9 @@ MAJOR_TYPES = {"Major Highway", "Beltway"}
 RAIL_MAX_SCALERANK = 7
 RAIL_MAIN_SCALERANK = 5
 SITE_RINGS = 2
-ROAD_CLASSES = [{"id": "interstate", "name": "Interstate"}, {"id": "major", "name": "Major highway"}]
+# The road classes, in the vocabulary the renderer uses (web/js/render/art/improvements.js): 0 is a
+# national highway, 1 a major highway. Plan 3 rewrites the builder around the OSM highway classes.
+ROAD_CLASSES = [{"id": "national", "name": "National highway"}, {"id": "major", "name": "Major highway"}]
 RAIL_TIERS = [{"id": "main", "name": "Main line"}, {"id": "secondary", "name": "Secondary line"}]
 HUBS = {"L": "Large hub", "M": "Medium hub", "S": "Small hub", "N": "Nonhub primary"}
 

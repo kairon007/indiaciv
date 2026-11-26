@@ -21,7 +21,11 @@ export function showCellTooltip(mx, my, w, i, lens, showResources = true) {
     const cover = w.cover[i] > 0 ? nameOf(w.tables.cover, w.cover[i]) : null;
     const relief = w.relief[i] > 0 ? nameOf(w.tables.relief, w.relief[i]) : null;
     const terrain = [cover, relief].filter(Boolean).join(" · ") || (relief ?? "Land");
-    lines.push(`<b>${esc(terrain)}</b> <span class="muted">· ${int(raw.elev[i])} m</span>`);
+    // A hex the relief model does not cover carries elevation 0 and no maximum: that is missing data,
+    // not sea level, so no elevation is printed for it (the sea's own convention is a -4000 depth).
+    const e = raw.elev[i];
+    const sampled = e !== 0 || (raw.elev_max?.[i] ?? 0) !== 0;
+    lines.push(`<b>${esc(terrain)}</b>${sampled ? ` <span class="muted">· ${int(e)} m</span>` : ""}`);
   }
   const o = raw.owner[i];
   if (o >= 0) {

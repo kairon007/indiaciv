@@ -79,8 +79,10 @@ stated for India.
 
 * **`states`**: `code` is the geoBoundaries shapeISO code (`IN-UP`), `abbr` the unit's **ISO 3166-2:IN subdivision
   code** (`UP`) — pinned for all 36 units against the ISO 3166 Maintenance Agency's list, last changed 23 November
-  2023, and held in place by `tests/test_india_codes.py` — `since` the year the unit took its present form (`null` for
-  the 26 states and older union territories unchanged since the States Reorganisation Act of 1956).
+  2023, and held in place by `tests/test_india_codes.py` — `since` the year the unit took its present form, where
+  this build carries a sourced year for it (**Telangana 2014**; **Jammu & Kashmir and Ladakh 2019**; **Dadra and
+  Nagar Haveli and Daman and Diu 2020**); `null` for the other 32 units, whose present form the publisher's layer
+  does not date — the geoBoundaries ADM1 layer reports 2011 for the whole country — so no single year applies.
 * **`districts`**: the Census 2011 district code (`0101`), its name and the Census state code (`01`). `district_code`
   repeats `code` under the key `districts.json` rows use. `since`, `area_km2` and `population` are `null` until the
   population data lands; `null` always means "no data".
