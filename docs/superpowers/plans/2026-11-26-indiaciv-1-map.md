@@ -1574,7 +1574,7 @@ Expected: every layer non-zero. `places` must contain a row for Delhi, Mumbai, B
 - [ ] **Step 4: Commit**
 
 ```bash
-git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(sources): openstreetmap vector extract for india"
+git add pipeline/sources/osm_vector.py && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(sources): openstreetmap vector extract for india"
 ```
 
 ---
@@ -1817,7 +1817,7 @@ distinct `fclass` values and correct the table.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(build): land cover from osm landuse for india"
+git add pipeline/build/india_cover.py tests/test_india_cover.py && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(build): land cover from osm landuse for india"
 ```
 
 ---
@@ -2471,7 +2471,7 @@ from `REQUIRED` — instead leave them failing and note it here:
 - [ ] **Step 5: Commit**
 
 ```bash
-git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(check): validate india data with district vocabulary"
+git add pipeline/check.py tests/test_check.py tests/test_military.py tests/test_wonders.py && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(check): validate india data with district vocabulary"
 ```
 
 ---
@@ -2625,24 +2625,175 @@ the hex counts are roughly 2,000 Indian land, the rest sea and foreign land.
 
 - [ ] **Step 3: Confirm `usaciv` is untouched**
 
+**Do not run the pipeline inside `usaciv`.** `usaciv` has no `data/` cache, so
+`pipeline build world --deps` would download the US sources into it and rewrite its
+`web/data/world.json` — which the Global Constraint forbids. Prove the original is untouched
+without writing anything:
+
 ```bash
 cd /Users/amitkairon/Downloads/usaciv
-uv run python -m pipeline build world --deps
+find . -path ./.git -prune -o -path ./.idea -prune -o -type f -print | wc -l
+find . -path ./.git -prune -o -path ./.idea -prune -o -type f -newermt "2026-11-26 12:16" -print
 ```
 
-Expected: still succeeds, still writes the US `web/data/world.json`. If this fails, something
-in Task 1's copy touched the original — stop and restore it.
+Expected: the file count is unchanged from the fork, and the second command prints **nothing** —
+no file in `usaciv` has been modified since the fork. A non-empty listing means something wrote
+there: stop and restore it.
 
 - [ ] **Step 4: Commit**
 
 ```bash
 cd /Users/amitkairon/Downloads/indiaciv
-git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "docs: describe the india build"
+git add README.md web/data/sources.json && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "docs: describe the india build"
 git log --oneline
 ```
 
 Expected: thirteen commits — one per task, plus the extra "chore: untrack the IDE cache"
 commit Task 2 makes.
+
+---
+
+### Task 16: Replace the US social card with an India one
+
+**Files:**
+- Modify: `indiaciv/web/og-image.png` (binary — regenerate)
+- Modify: `indiaciv/web/index.html`
+
+**Why this task exists.** `web/og-image.png` is still the **US** social card inherited from the
+fork. It reads "UNITED STATES", "A strategy-map atlas of the real economy", "Data: Census ACS,
+BEA, NOAA, USGS/MRLC, EIA, Natural Earth", a `civ-usa` footer, and city banners for Seattle,
+Portland, San Francisco, Los Angeles, Denver, Houston, Minneapolis, St. Louis, Chicago, Atlanta,
+Miami, Tampa, New York and Boston.
+
+`web/index.html:18` and `:25` point `og:image` and `twitter:image` at it, and the alt text added in
+Task 13 reads "Hex map of India, in the style of a strategy game". So publishing `web/` as it
+stands ships a United States card for an India game, described by alt text that does not match the
+image it names.
+
+**What to do.**
+
+1. **Produce the card from the app's own share composer.** `web/js/app/share.js` already renders an
+   India card: `composeImage()` draws the title "INDIA" (`web/js/app/share.js:118`), the subtitle
+   "The real country, drawn like a strategy game" (`:122`) and the credit line "Data: Census of
+   India, geoBoundaries, ETOPO1, ESA WorldCover, Natural Earth" (`:28`). Do not hand-draw a card —
+   use the app's, so the card cannot drift from the app.
+
+   Drive it in a real browser (the chrome-devtools MCP server is available): serve the site with
+   `uv run python -m pipeline serve --port 8765`, open it, click the share button and use
+   "Download image" (a 1600×900 PNG). The browser writes the file to the download directory.
+
+2. **Frame it on the whole of India**, the way the US card frames the whole of CONUS. Plan 1 has no
+   cities, so the card carries no city banners — that is correct for this build, not a gap to fill.
+
+3. **Size it.** The composer renders 1600×900 (16:9). The file it replaces is 1200×630 (1.905:1).
+   Resize to **1200×675**, the same 16:9 aspect as the composer's output, so the scale is uniform
+   and nothing is distorted. `sips` ships with macOS and is fine for this one-off asset
+   (`sips -z 675 1200 in.png --out out.png`). Do **not** squash 1600×900 into 1200×630: that is a
+   7% vertical squeeze of the map. `sips` produces a committed binary and nothing in the pipeline
+   may call it — it must not become a dependency.
+
+   Update the comment at `web/index.html:11`, which says "og-image.png is a 1200x630 render of the
+   home view", to say 1200×675.
+
+4. **Fix the search placeholder.** `web/index.html:36` says `placeholder="Search cities & states"`,
+   but Plan 1 ships no `cities.json`, so the search covers states only. The placeholder must not
+   promise a feature the build does not have — the same rule Task 13 applied to the meta
+   description. Use `placeholder="Search states"`, and say in the report that Plan 2 must revisit
+   the wording when `cities.json` lands.
+
+**Verify.**
+
+- Open the new `web/og-image.png` and confirm: no US text remains; it says INDIA; the credit line
+  names the Indian sources; the map area shows India; the file is 1200×675.
+- `web/index.html`'s og/twitter alt text describes the image that is actually there.
+- The app still boots in a browser with no JavaScript errors.
+
+- [ ] **Step 2: Commit**
+
+```bash
+git add web/og-image.png web/index.html && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "docs(web): replace the us social card with an india one"
+```
+
+---
+
+### Task 17: The Almanac must list only the sources that built this map
+
+**Files:**
+- Modify: `indiaciv/pipeline/build/catalog.py`, `indiaciv/pipeline/sources/__init__.py` (or wherever
+  the rule lives), `indiaciv/web/data/sources.json` (regenerated), `indiaciv/tests/…`
+
+**Why this task exists.** `web/data/sources.json` is the Almanac's bibliography, and the Almanac's
+Sources page renders it to the user (`web/js/ui/pedia.js:125`). The file currently holds **34**
+entries: the six that actually built the India map, plus **27 inherited US sources** — ACS, BEA,
+BLS QCEW, EIA, MSHA, USGS, DoD, FHWA, USACE, FAA, NPS, NSF, CDC PLACES, FEMA, MIRTA, IPEDS, the
+US NLCD, the US Census gazetteer and more. Every one of the 27 has `"vintage": null` and
+`"files": []`, because none was ever fetched in this repo. So the shipped India app tells the
+user its map was built by the American Community Survey, the Bureau of Economic Analysis, the
+Department of Defense and the National Park Service.
+
+That breaks the spec's Stage 1 acceptance criterion 5 — "No US-specific string remains in the
+user-visible copy of `web/`" — and the Global Constraint that the Almanac is generated from the
+registered `SourceInfo`s, which is true of these entries but says nothing about whether they
+built this map.
+
+One entry is wrong in a second way: `natural_earth_roads` (Natural Earth 1:10m roads and rail)
+has a vintage and a fetched file, but its `process()` filters `sov_a3 != "USA"`, so with the
+India window it yields **0 road features** (only 678 rail features) and its vintage still names
+the US 1:10m release. Plan 3 replaces the roads with the OSM extract; until then it must not be
+presented as a source of the Indian map.
+
+**What to do.**
+
+1. **Make the catalog list only the sources behind the files this build actually ships.**
+   - `pipeline/build/catalog.py` iterates `pipeline.sources.SOURCES`, and
+     `pipeline/sources/__init__.py` auto-discovers every module in the package — so the 27 US
+     source modules are registered, and each one is cited.
+   - **The rule**: a source appears in `web/data/sources.json` if and only if it contributed to a
+     file this build shipped. For Plan 1 the shipped files are `world.json` (and `sources.json`
+     itself), and `pipeline/build/world.py`'s `REQUIRES` are `india_boundaries`,
+     `india_districts`, `natural_earth`, `etopo`, `osm_vector_landuse`, `osm_vector_natural` and
+     `worldcover` — six real sources: geoBoundaries ADM1, Census 2011 districts, Natural Earth
+     1:50m, ETOPO1, the Geofabrik OSM extract and ESA WorldCover.
+   - **Expected outcome**: `web/data/sources.json` names exactly the sources that built the map —
+     no US agency, and no entry with a null vintage. Each entry must keep its `vintage` and its
+     file provenance (`url`, `sha256`, `bytes`, `retrieved`) exactly as it is today, because that
+     is where the user reads where the data came from.
+   - **The mechanism is yours to choose, but it must be a rule, not a hard-coded list of ids.**
+     Two shapes that work: (a) resolve the transitive `REQUIRES` closure of the builders whose
+     `PRODUCES` files are present in `web/data/`, mapping interim names back to the source that
+     wrote them (`osm_vector_landuse` and `osm_vector_natural` are per-layer interims of the one
+     `osm_vector` source); or (b) retire the inherited US sources explicitly — a `RETIRED` set in
+     `pipeline/sources/__init__.py` with a comment saying they are inherited from `usaciv`, feed
+     nothing in this build, and are removed in Plan 2 — and have the catalog skip them.
+   - Whichever you pick, `pipeline fetch` must not start downloading ACS and BEA (it iterates the
+     same registry at `pipeline/__main__.py:155`), and `pipeline check` must stay green on its
+     `sources.json` checks.
+
+2. **Remove `natural_earth_roads` from the bibliography.** It produced zero road features for
+   India and its vintage names the US 1:10m release. If the rule in step 1 drops it on its own
+   (it is not in `world.py`'s `REQUIRES`), that is enough. Do **not** retarget the roads source
+   here — Plan 3 owns that.
+
+3. **Guard it with a test.** A test that fails if any entry in `web/data/sources.json` has a null
+   or empty `vintage`, or an empty `files` list, or names a source this build does not use. The
+   point is that the next source Plan 2 adds must arrive with its provenance, and that the US
+   entries cannot come back.
+
+**Verify.**
+
+- `uv run python -m pipeline build catalog` (or whatever the builder is invoked as) regenerates
+  `web/data/sources.json` with exactly the expected source ids, each with a real vintage and at
+  least one file carrying a sha256.
+- `uv run python -m pipeline check` — no new FAIL, and no new WARN about sources.
+- `uv run python -m unittest discover -s tests` passes.
+- Open the Almanac's Sources page in a browser and read it: every source it lists must be a source
+  of the map of India.
+
+- [ ] **Step 2: Commit**
+
+```bash
+git add pipeline/build/catalog.py pipeline/sources/__init__.py web/data/sources.json tests/ && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "fix(sources): cite only the sources that built the india map"
+```
 
 ---
 
