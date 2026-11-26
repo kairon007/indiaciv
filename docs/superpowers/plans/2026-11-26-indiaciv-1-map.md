@@ -1386,7 +1386,11 @@ git add pipeline/sources/etopo.py pipeline/sources/natural_earth.py && git -c us
 
 **Interfaces:**
 - Consumes: `pipeline.core.shapefile.read_shapefile`.
-- Produces: interim `osm_vector` with keys `roads`, `rail`, `water`, `waterways`, `landuse`, `natural`, `places`, `pois`, `airports`, `buildings` — each a list of dicts with `rings` / `lines` / `points` / `properties`.
+- Produces: interim `osm_vector` with keys `roads`, `rail`, `water`, `waterways`, `landuse`,
+  `natural`, `places`, `pois`, `transport` — each a list of **(properties, geometry) tuples**,
+  the geometry in the GeoJSON-shaped form `core/shapefile.py` produces. There is no
+  `airports` key (airports and airfields are `transport` entries with `fclass` `airport` or
+  `airfield`) and no `buildings` key (see `SKIP_LAYERS` below).
 
 **Note on the download.** `india-latest-free.shp.zip` is a 307 redirect to `india-210101-free.shp.zip` (1.87 GB, a January 2021 snapshot). The downloader follows redirects and records the resolved file's sha256, so the Almanac cites the real vintage. The zip is large: expect several minutes.
 
