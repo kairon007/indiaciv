@@ -28,16 +28,15 @@ export function initPedia(data) {
   const pages = {
     "About this map": () => `
       ${h2("pedia", "📖", "About this map")}
-      <p>This is the real India, drawn like a strategy game. Nothing is invented: every tile, city and
+      <p>This is the real India, drawn like a strategy game. Nothing is invented: every tile and
       number comes from public data, listed under <i>Sources</i>.</p>
       <h4>How it's built</h4>
       <p>India is projected (Albers equal-area) and cut into ${data.world.grid.cols}×${data.world.grid.rows}
       hexes, each ${data.world.grid.radius * 2} km corner to corner. Each hex belongs to the state or union
       territory and the district under its centre. Terrain comes from elevation samples inside each hex.</p>
-      <p><b>Cities</b> are India's urban regions, placed at their principal centre. Their numbers cover the
-      whole urban region, not just the city proper.</p>
+      <p class="muted">This data build has no cities yet, so none are drawn on the map.</p>
       <h4>Controls</h4>
-      <p>Drag or arrow keys / WASD to pan · scroll, +/– or double-click to zoom · click a city or a state to open it ·
+      <p>Drag or arrow keys / WASD to pan · scroll, +/– or double-click to zoom · click a state to open it ·
       / or ⌘K to search · L to cycle lenses · R to show or hide resources · ? for all shortcuts · Esc to close.</p>
       <p>The address bar always holds a link to what you're looking at (lens, selection and view); use <i>Share</i> to copy it
       or to download a picture.</p>`,

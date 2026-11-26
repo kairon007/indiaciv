@@ -16,6 +16,9 @@ export function openStatePanel(idx, ctx) {
   if (st && geo.code && st.code && st.code !== geo.code) st = ctx.states.find((s) => s.code === geo.code);
   st = st || { ...geo };
   const name = st.name || geo.name || "State";
+  // The short code is the ISO 3166-2:IN subdivision code (Mizoram "MZ", Uttarakhand "UK", Dadra and
+  // Nagar Haveli and Daman and Diu "DH"). The publisher's own shapeISO in geo.code is a different
+  // scheme (Mizoram "IN-MA"), so it is never shown here under an ISO label.
   const abbr = st.abbr || geo.abbr || "";
   const count = ctx.states?.length || w.raw.states.length;
 
@@ -38,7 +41,7 @@ export function openStatePanel(idx, ctx) {
     kind: "state",
     stripe: css(w.stateColor[idx] || [190, 190, 190]),
     title: name,
-    sub: `${esc(abbr)}${geo.code ? ` · ISO ${esc(geo.code)}` : ""}`,
+    sub: `${esc(abbr)} · ISO 3166-2:IN`,
     headExtra: hasEcon ? popLine(st, growthSpan(st, n)) : "",
     sections: [
       st.yields && { title: "Yields · rank among states", html: `<div class="yield-grid">${yieldGrid(nation, st.yields, st.ranks, count)}</div>` },

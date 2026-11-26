@@ -6,8 +6,13 @@ community. The publisher states the licence for this layer as Creative Commons A
 units (Telangana, Ladakh and the merged Dadra and Nagar Haveli and Daman and Diu included).
 Both facts are printed in the Almanac.
 
-Each unit's "code" is the publisher's own shapeISO, which is not ISO 3166-2:IN: it spells
-Mizoram "IN-MA" and Uttarakhand "IN-UK" (ISO "IN-MZ" and "IN-UT"). Key on "abbr" instead.
+Each unit's "abbr" is its ISO 3166-2:IN subdivision code, for all 36 units: "MZ" for Mizoram,
+"UK" for Uttarakhand (ISO changed IN-UT to IN-UK on 23 November 2023) and "DH" for Dadra and
+Nagar Haveli and Daman and Diu (ISO replaced IN-DN and IN-DD with IN-DH on 11 November 2020).
+
+Each unit's "code" is the publisher's own shapeISO, which is a different scheme and is not
+ISO 3166-2:IN: it spells Mizoram "IN-MA", Telangana "IN-TG" and Dadra and Nagar Haveli and
+Daman and Diu "IN-DD". Key on "abbr" instead.
 
 process() asserts that the layer still holds every unit the ABBR table knows, so a renamed or
 dropped unit fails the build loudly instead of vanishing from the map.
@@ -32,8 +37,8 @@ SINCE = {
     "Dadra and Nagar Haveli and Daman and Diu": 2020,
 }
 
-# Two-letter codes for the map and the panels. ISO 3166-2:IN codes are used where they
-# read well ("IN-PB"); the UTs get the conventional short forms.
+# Two-letter codes for the map and the panels: the ISO 3166-2:IN subdivision code of each
+# unit, for all 36 of them — the 28 states and the 8 union territories alike.
 ABBR = {
     "Andaman & Nicobar": "AN",
     "Andhra Pradesh": "AP",

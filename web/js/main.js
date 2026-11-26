@@ -598,12 +598,12 @@ async function main() {
   installSheetSwipe(() => clearSelection());
 
   // --- URL state -------------------------------------------------------------------------------------------------
-  // #state= accepts a numeric code ("18", "01"), a short code ("DL", "dl") or a name ("Delhi"). Links keep the form
-  // they were opened with; the app itself writes the ISO 3166-2:IN code.
+  // #state= takes the ISO 3166-2:IN code ("MZ", "mz"), the publisher's own geoBoundaries code ("IN-MA")
+  // or a unit's name ("Mizoram"). India has no numeric state codes, so "#state=18" resolves to nothing.
+  // Links keep the form they were opened with; the app itself writes the ISO 3166-2:IN code.
   function stateFromHash(ref) {
     const t = String(ref ?? "").trim();
     if (!t) return -1;
-    if (/^\d{1,2}$/.test(t)) return stateIndex(w, t.padStart(2, "0"));
     const k = stateIndex(w, t.toUpperCase());
     if (k >= 0) return k;
     const name = t.toLowerCase().replace(/[_+]/g, " ");
@@ -616,7 +616,7 @@ async function main() {
     read() {
       const sel = state.selectedCity ? { city: state.selectedCity.id }
         : state.selectedState != null ? {
-          state: stateHashRef && stateHashRef.idx === state.selectedState ? stateHashRef.raw : w.raw.states[state.selectedState]?.code,
+          state: stateHashRef && stateHashRef.idx === state.selectedState ? stateHashRef.raw : w.raw.states[state.selectedState]?.abbr,
         } : {};
       return {
         lens: state.lens?.id || null,
