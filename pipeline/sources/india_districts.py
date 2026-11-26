@@ -24,14 +24,20 @@ EXTS = ("shp", "shx", "dbf", "prj")
 #   ST_CEN_CD     state census code (01 Jammu & Kashmir ... 35 Andaman & Nicobar)
 #   DT_CEN_CD     district census code, numbered within the state
 #   censuscode    national running number, 1..640, in the file's own order
-# The official Census of India district code is the state code and the district code
-# together: Agra is 09 (Uttar Pradesh) + 15, so "0915".
+# The district code is the Census of India's own: the state code and the district code
+# together, as in the D-11 listing and the Location Code Directory. Agra is 09 (Uttar
+# Pradesh) + 15, so "0915".
+#
+# That is NOT the NSS microdata `District_Code`, which is a different sequence that
+# diverges for many districts (Lucknow is 0926 here and 0927 there). Any join to NSS or
+# PLFS microdata needs an explicit crosswalk, never the raw code.
 #
 # The table holds 641 rows: the 640 districts plus one placeholder. Its district code and
 # state code are both 99 and its name is "Data Not Available" - the far north of Jammu &
 # Kashmir, which was not enumerated in 2011. It is not a district and is skipped.
 NOT_AVAILABLE_CODE = 99
 NOT_AVAILABLE_NAME = "Data Not Available"
+DISTRICT_COUNT = 640
 
 
 class IndiaDistricts(Source):
@@ -58,15 +64,23 @@ class IndiaDistricts(Source):
             name = (props.get("DISTRICT") or "").strip()
             state_code = props.get("ST_CEN_CD")
             district_code = props.get("DT_CEN_CD")
-            if not name or name == NOT_AVAILABLE_NAME:
+            if not name:
+                print(f"    ! skipping a feature with no district name: {props}")
                 continue
             if state_code is None or district_code is None:
+                print(f"    ! skipping {name}: no census code in the attribute table")
                 continue
-            state_code, district_code = int(state_code), int(district_code)
-            if state_code == NOT_AVAILABLE_CODE or district_code == NOT_AVAILABLE_CODE:
+            state_code, district_code = round(float(state_code)), round(float(district_code))
+            if (
+                state_code == NOT_AVAILABLE_CODE
+                or district_code == NOT_AVAILABLE_CODE
+                or name == NOT_AVAILABLE_NAME
+            ):
+                print(f"    ! skipping {name}: the census's 'not available' placeholder, not a district")
                 continue
             rings = geojson_rings(geom)
             if not rings:
+                print(f"    ! skipping {name}: the feature has no geometry rings")
                 continue
             districts.append({
                 "code": f"{state_code:02d}{district_code:02d}",
@@ -75,6 +89,12 @@ class IndiaDistricts(Source):
                 "rings": rings,
             })
         districts.sort(key=lambda d: d["code"])
+        # A district that silently drops out of the layer must fail the build, not the map.
+        # The layer lives in a third-party repository's main branch, so a fetch --force
+        # after an upstream edit is the realistic way for the set to change.
+        assert len(districts) == DISTRICT_COUNT, (
+            f"expected {DISTRICT_COUNT} districts, got {len(districts)}"
+        )
         return {
             "vintage": "Census of India 2011 district boundaries",
             "_files": [f"{STEM}.{e}" for e in EXTS],
