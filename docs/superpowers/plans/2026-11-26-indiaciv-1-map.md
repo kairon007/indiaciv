@@ -1740,7 +1740,7 @@ FCLASS = {
 COVER = [
     (1, "forest_deciduous", "Deciduous forest", "#4f7a35", "not produced in Stage 1: OSM landuse carries no species split"),
     (2, "forest_evergreen", "Conifer forest", "#2f5a3a", "not produced in Stage 1: OSM landuse carries no species split"),
-    (3, "forest_mixed", "Forest", "#43703f", "OSM landuse 'forest' and natural 'tree' and 'wood'. Keyed forest_mixed to match the contract; OSM cannot split species"),
+    (3, "forest_mixed", "Forest", "#43703f", "OSM landuse 'forest' and natural 'tree' and 'wood'. Keyed forest_mixed to match the contract; OSM cannot split species. 'wood' has 0 rows in the extract"),
     (4, "scrub", "Scrub & desert", "#c9b07a", "OSM landuse 'scrub', 'heath', 'tundra' and 'desert'"),
     (5, "grassland", "Grassland", "#a9b35a", "OSM landuse 'park', 'grass', 'recreation_ground', 'meadow', 'allotments' and 'village_green'"),
     (6, "pasture", "Pasture", "#8fb04e", "OSM landuse 'pasture'. Not produced in Stage 1: no 'pasture' polygon in the extract"),
