@@ -159,9 +159,36 @@ def cmd_list():
         print(f"  {name:20} needs {', '.join(mod.REQUIRES) or '-'}")
 
 
+class _DevHandler(http.server.SimpleHTTPRequestHandler):
+    """The dev server's file handler.
+
+    HTTP/1.1 keep-alive: the browser reuses one connection per host instead of opening a new one for every ES
+    module, so a page that pulls in 25 modules does not open 25 sockets.
+    """
+
+    protocol_version = "HTTP/1.1"
+
+
+class _DevServer(http.server.ThreadingHTTPServer):
+    """The dev server: it queues a burst of connections instead of refusing them.
+
+    socketserver listens with a backlog of 5. A browser opening its module connections all at once overflows that
+    queue and the kernel refuses the rest (ECONNREFUSED, which the browser shows as ERR_CONNECTION_RESET and
+    which leaves the page unable to boot). A deeper queue absorbs the burst.
+    """
+
+    request_queue_size = 128
+
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (BrokenPipeError, ConnectionResetError)):
+            return  # the client hung up mid-response: there is nothing to serve and nothing to report
+        super().handle_error(request, client_address)
+
+
 def cmd_serve(port=8765):
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(WEB))
-    with http.server.ThreadingHTTPServer(("127.0.0.1", port), handler) as srv:
+    handler = functools.partial(_DevHandler, directory=str(WEB))
+    with _DevServer(("127.0.0.1", port), handler) as srv:
         print(f"serving web/ at http://127.0.0.1:{port}")
         srv.serve_forever()
 

@@ -3,7 +3,7 @@
 //
 // To re-render with the site's name, edit CONFIG and press Render again.
 export const CONFIG = {
-  title: "The United States",
+  title: "India",
   subtitle: "as a strategy game — built from real public data",
   url: "example.invalid/indiaciv", // shown big on the end card ("" shows the cta line instead)
   cta: "Open source · link below", // shown on the end card instead while url is empty ("" hides the line)
@@ -274,7 +274,7 @@ export function buildStoryboard(stage, cfg = CONFIG) {
   const lqLine = (d) => {
     if (d.lq == null) return d.subName || "";
     const lead = d.subName ? ` · led by ${d.subName.charAt(0).toLowerCase()}${d.subName.slice(1)}` : "";
-    return `${d.lower_bound ? "≥" : ""}${d.lq.toFixed(1)}× the U.S. share of jobs${lead}`;
+    return `${d.lower_bound ? "≥" : ""}${d.lq.toFixed(1)}× the national share of jobs${lead}`;
   };
   const panel = {
     name: sj.name,
@@ -284,7 +284,7 @@ export function buildStoryboard(stage, cfg = CONFIG) {
     highlight: spec ? `Glowing: ${specLabel.toLowerCase()}` : "",
     rows: [
       { label: sj.name, figs: figs(cit.workforce.figures), hi: spec?.key, ratio: spec ? `${oneIn(spec.share)} workers` : "" },
-      { label: "United States", figs: figs(natW.figures), hi: spec?.key, ratio: spec ? `${oneIn(spec.national)} workers` : "" },
+      { label: "India", figs: figs(natW.figures), hi: spec?.key, ratio: spec ? `${oneIn(spec.national)} workers` : "" },
     ],
     districts: dists.map((d) => ({ icon: d.icon, name: d.name, line: lqLine(d) })),
     source: `Census ${data.citizens.vintage} · BEA GDP · ${data.city_sectors.vintage}`,
