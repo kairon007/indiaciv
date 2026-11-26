@@ -32,6 +32,17 @@ class TestIndiaProjection(unittest.TestCase):
         self.assertAlmostEqual(lon, 78.9, places=6)
         self.assertAlmostEqual(lat, 22.3, places=6)
 
+    def test_the_browser_mirror_matches_the_pipeline(self):
+        # terrain.js keeps its own copy of the Albers constants; they must agree.
+        import re
+        from pathlib import Path
+        js = Path(__file__).resolve().parents[1] / "web" / "js" / "render" / "art" / "terrain.js"
+        text = js.read_text(encoding="utf-8")
+        m = re.search(r"p1 = ([\d.]+) \* RAD, p2 = ([\d.]+) \* RAD, p0 = ([\d.]+) \* RAD", text)
+        self.assertIsNotNone(m, "terrain.js no longer parses the way the guard expects")
+        self.assertEqual([float(v) for v in m.groups()], [12.47, 35.16, 23.5])
+        self.assertIn("lon0: 80", text)
+
     def test_india_extents_in_map_km(self):
         a = Albers()
         west = a(68.1, 23.0)[0]

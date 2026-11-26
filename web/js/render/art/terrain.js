@@ -373,13 +373,15 @@ function speckle(g, S, r, n, dark, light) {
 // Albers equal-area conic of the pipeline (pipeline/core/geo.py Albers + MapProjection); keep in sync.
 const RAD = Math.PI / 180;
 const ALBERS = (() => {
-  const RE = 6371.0088, p1 = 29.5 * RAD, p2 = 45.5 * RAD, p0 = 37.5 * RAD;
+  const RE = 6371.0088, p1 = 12.47 * RAD, p2 = 35.16 * RAD, p0 = 23.5 * RAD;
   const n = (Math.sin(p1) + Math.sin(p2)) / 2;
   const c = Math.cos(p1) ** 2 + 2 * n * Math.sin(p1);
-  return { RE, n, c, rho0: (RE * Math.sqrt(c - 2 * n * Math.sin(p0))) / n, lon0: -96 };
+  return { RE, n, c, rho0: (RE * Math.sqrt(c - 2 * n * Math.sin(p0))) / n, lon0: 80 };
 })();
-// The shipped grid's projection (data/interim/_world.json), used when world.json does not carry `projection`.
-const SHIPPED_PROJ = { min_x: -2350.109311515341, max_y: 1559.2228881834299, margin: 200, grid: [25, 117, 90] };
+// The shipped grid's fitted projection, used when world.json does not carry `projection`.
+// India's is not known until the world builder has fitted it (Task 10), so this is null for now:
+// with no known projection geo() returns null and the geography-dependent art is skipped.
+const SHIPPED_PROJ = null;
 const geoTables = new WeakMap();
 
 function geoTable(w) {
@@ -387,7 +389,7 @@ function geoTable(w) {
   if (t === undefined) {
     const raw = w.raw, g = w.grid, sp = SHIPPED_PROJ;
     const p = raw.projection
-      || (raw.margin === sp.margin && g.R === sp.grid[0] && g.cols === sp.grid[1] && g.rows === sp.grid[2] ? sp : null);
+      || (sp && raw.margin === sp.margin && g.R === sp.grid[0] && g.cols === sp.grid[1] && g.rows === sp.grid[2] ? sp : null);
     t = p ? { p, lon: new Float32Array(g.size).fill(NaN), lat: new Float32Array(g.size) } : null;
     geoTables.set(w, t);
   }
