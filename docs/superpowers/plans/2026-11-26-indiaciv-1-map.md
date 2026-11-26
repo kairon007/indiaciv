@@ -1711,7 +1711,7 @@ FCLASS = {
 # landuse and the natural layers:
 #   1 deciduous  - 0 rows: OSM landuse carries no species split
 #   2 evergreen  - 0 rows: same
-#   3 forest     - 42,701 landuse 'forest' + 30,267 natural 'tree' + 14 'wood'
+#   3 forest     - 42,701 landuse 'forest' + 30,281 natural 'tree'
 #   4 scrub      - 8,611 'scrub' + 196 'heath'
 #   5 grassland  - 20,945 'park' + 5,262 'grass' + 4,496 'recreation_ground' + 1,095 'meadow' + 111 'allotments'
 #   6 pasture    - 0 rows: no 'pasture' polygon in the extract
@@ -1723,7 +1723,7 @@ FCLASS = {
 COVER = [
     (1, "forest_deciduous", "Deciduous forest", "#4f7a35", "not produced in Stage 1: OSM landuse carries no species split"),
     (2, "forest_evergreen", "Conifer forest", "#2f5a3a", "not produced in Stage 1: OSM landuse carries no species split"),
-    (3, "forest_mixed", "Forest", "#43703f", "OSM landuse 'forest'; natural 'tree' and 'wood'. Keyed forest_mixed to match the contract; OSM cannot split species"),
+    (3, "forest_mixed", "Forest", "#43703f", "OSM landuse 'forest' and natural 'tree'. Keyed forest_mixed to match the contract; OSM cannot split species"),
     (4, "scrub", "Scrub & desert", "#c9b07a", "OSM landuse 'scrub' and 'heath'"),
     (5, "grassland", "Grassland", "#a9b35a", "OSM landuse 'park', 'grass', 'recreation_ground', 'meadow' and 'allotments'"),
     (6, "pasture", "Pasture", "#8fb04e", "not produced in Stage 1: no 'pasture' polygon in the extract"),
@@ -1773,7 +1773,7 @@ def cover_at(samples: list[tuple[tuple[float, float], int]]) -> tuple[int, dict[
             continue
         total += 1
         per_cover[cid] = per_cover.get(cid, 0) + 1
-        key = GROUP_OF.get(cid)
+        key = PCT_KEY.get(cid)
         if key:
             counts[key] = counts.get(key, 0) + 1
         if cid == 9:
