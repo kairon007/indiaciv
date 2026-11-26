@@ -141,6 +141,8 @@ function sorted(list, valueOf, min = 0) {
  *  lens: {id, name} | null}
  */
 export function buildReport(key, { nation, states, cities, lenses, lensVintage } = {}) {
+  // Without nation.json there are no national figures, so there is no report: the top bar shows none either.
+  if (!nation) return null;
   const def = statDefs(nation).find((d) => d.key === key);
   if (!def) return null;
   const n = nation.nation || {};
@@ -357,7 +359,8 @@ export function initYieldReports(opts) {
   const bar = document.getElementById("yields");
   const pop = document.getElementById("yield-report");
   const none = { open() {}, close() {}, toggle() {}, get isOpen() { return false; }, build: () => null };
-  if (!bar || !pop) return none;
+  // No nation.json: no national figures, so no reports (the top bar shows no stat buttons either).
+  if (!bar || !pop || !opts.nation) return none;
   const data = { nation: opts.nation, states: opts.states, cities: opts.cities, lenses: opts.lenses, lensVintage: opts.lensVintage };
   const cityById = new Map((opts.cities || []).map((c) => [String(c.id), c]));
   const cache = new Map();

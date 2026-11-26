@@ -50,7 +50,7 @@ function medallion(id, fallback, bg, size = 18) {
 
 // --- header --------------------------------------------------------------------------------------------------------
 function header(m) {
-  const c = m.city, n = m.nation.nation;
+  const c = m.city, n = m.nation?.nation || {};
   const cities = m.cityList;
   const col = css(m.stateRGB);
   const chips = m.states.map((s) => (s.index >= 0
@@ -96,7 +96,7 @@ function header(m) {
 
 // --- citizens ------------------------------------------------------------------------------------------------------
 function citizens(m) {
-  const c = m.city, n = m.nation.nation;
+  const c = m.city, n = m.nation?.nation || {};
   const series = popSeries(c);
   const ch = series.length >= 2 ? series.at(-1).value / series[0].value - 1 : null;
   // sub: the small line beside the value; by default the U.S. value, left out when there is none.
@@ -181,12 +181,12 @@ function districts(m) {
 
 // --- economy -------------------------------------------------------------------------------------------------------
 function economy(m) {
-  const c = m.city, nat = m.nation, n = nat.nation;
+  const c = m.city, nat = m.nation || {}, n = nat.nation || {};
   const r = c.ranks || {};
   const cities = m.cityList;
   const perCap = c.gdp != null && c.population ? c.gdp / c.population : null;
   const usPerCap = n.gdp && n.population ? n.gdp / n.population : null;
-  const yields = nat.yields.map((y) => {
+  const yields = (nat.yields || []).map((y) => {
     const v = c.yields?.[y.key];
     const rk = r[y.key];
     return `<div class="cv-yield" style="--yc:${esc(y.color)}" title="${esc(y.label)}: ${esc(y.description || "")}">
@@ -246,7 +246,7 @@ function workforce(m) {
     <h3 id="cv-h-workforce">${icon("y-production", "⚙️", { size: 15 })}Workforce</h3>
     <p class="cv-lead">Where the metro's ${int(m.city.employed)} employed residents work, by industry. <span class="cv-lq hi">×N</span> compares an industry's share of jobs with its U.S. share.</p>
     <div class="cv-blds">${cards || `<p class="muted cv-note">No industry data.</p>`}</div>
-    <p class="cv-note">${esc(m.nation.vintage)}, table C24030 (where residents work, by where they live). The map's districts come from jobs counted where the employers are (BLS QCEW): see Districts.</p>
+    <p class="cv-note">${esc(m.nation?.vintage || "")}, table C24030 (where residents work, by where they live). The map's districts come from jobs counted where the employers are (BLS QCEW): see Districts.</p>
   </section>`;
 }
 
@@ -325,8 +325,8 @@ function compare(m) {
 }
 
 function footer(m) {
-  const nat = m.nation;
-  return `<div class="cv-foot">Sources: ${esc(nat.vintage)}${nat.gdp_vintage ? `; GDP: ${esc(nat.gdp_vintage)}` : ""}; Census population
+  const nat = m.nation || {};
+  return `<div class="cv-foot">Sources: ${esc(nat.vintage || "")}${nat.gdp_vintage ? `; GDP: ${esc(nat.gdp_vintage)}` : ""}; Census population
     estimates; ACS 5-year district estimates; EIA, MSHA and USGS sites. Ranks are among all ${m.cityList.length} metro and micro areas on the map.
     <a href="#" data-pedia>Almanac ›</a></div>`;
 }

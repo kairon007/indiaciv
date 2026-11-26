@@ -40,7 +40,7 @@ const HEX_AREA = (R) => (3 * Math.sqrt(3) / 2) * R * R; // km² of one hex
 
 /** Industries by jobs (ACS C24030, where residents work) with location quotients vs the nation. */
 export function jobIndustries(city, nation) {
-  const n = nation.nation;
+  const n = nation?.nation || {};
   const total = city.employed || sum(city.jobs) || 1;
   const nTotal = n.employed || sum(n.jobs) || 1;
   return Object.entries(city.jobs || {})
@@ -50,7 +50,7 @@ export function jobIndustries(city, nation) {
       const natShare = (n.jobs?.[key] || 0) / nTotal;
       return {
         key, jobs, share, natShare, lq: natShare > 0 ? share / natShare : null,
-        label: nation.industries?.[key] || key, short: INDUSTRY[key]?.short || key,
+        label: nation?.industries?.[key] || key, short: INDUSTRY[key]?.short || key,
         color: INDUSTRY[key]?.color || "#3a4a5e", icon: industryIcon(key),
       };
     })
@@ -60,12 +60,12 @@ export function jobIndustries(city, nation) {
 /** GDP by industry (BEA CAGDP2) with shares and location quotients vs U.S. GDP shares. */
 export function gdpIndustries(city, nation) {
   const g = city.gdp_by_industry;
-  const ng = nation.nation.gdp_by_industry || {};
+  const ng = nation?.nation?.gdp_by_industry || {};
   if (!g) return [];
   // Shares of the metro's whole GDP (not of the disclosed industries only), so a withheld sector cannot inflate
   // the others.
   const total = Number.isFinite(city.gdp) && city.gdp > 0 ? city.gdp : sum(g) || 1;
-  const nTotal = Number.isFinite(nation.nation.gdp) && nation.nation.gdp > 0 ? nation.nation.gdp : sum(ng) || 1;
+  const nTotal = Number.isFinite(nation?.nation?.gdp) && nation.nation.gdp > 0 ? nation.nation.gdp : sum(ng) || 1;
   const est = new Set(city.gdp_estimated || []);
   const rows = Object.entries(g)
     .filter(([, v]) => Number.isFinite(v) && v > 0)
@@ -73,7 +73,7 @@ export function gdpIndustries(city, nation) {
       const share = value / total, natShare = (ng[key] || 0) / nTotal;
       return {
         key, value, share, natShare, lq: natShare > 0 ? share / natShare : null, estimated: est.has(key),
-        label: key === "government" ? "Government" : nation.industries?.[key] || key,
+        label: key === "government" ? "Government" : nation?.industries?.[key] || key,
         short: INDUSTRY[key]?.short || key, color: INDUSTRY[key]?.color || "#3a4a5e", icon: industryIcon(key),
       };
     })

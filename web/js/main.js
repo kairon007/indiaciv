@@ -51,19 +51,23 @@ const isMobile = () => matchMedia("(max-width: 700px)").matches;
 
 async function main() {
   const [world, cities, nation, lenses, sources, resources, statesData] = await Promise.all([
-    loadJSON("world"), loadJSON("cities"), loadJSON("nation"),
+    loadJSON("world"), loadJSON("cities", true), loadJSON("nation", true),
     loadJSON("lenses", true), loadJSON("sources", true), loadJSON("resources", true), loadJSON("states", true),
   ]);
+  // cities.json (the urban regions) and nation.json (the national totals) come with the next data drop. Until then
+  // they load as null: the map draws without them and the UI shows nothing where a figure would be. A missing
+  // figure must read as missing, never as 0.
+  const cityList = Array.isArray(cities) ? cities : [];
   const lensFile = lenses && Array.isArray(lenses.lenses) ? lenses : { vintage: "", groups: [], lenses: [] };
-  const w = prepareWorld(world, cities, { resources });
+  const w = prepareWorld(world, cityList, { resources });
   const state = {
-    cities, lens: null, band: null, hoverCell: -1, selectedCity: null, selectedState: null, showResources: !!w.resources,
+    cities: cityList, lens: null, band: null, hoverCell: -1, selectedCity: null, selectedState: null, showResources: !!w.resources,
     highlight: null, // {cells?, cities?, states?, resources?, dimOthers?, color?} (render/overlays.js)
     resourceFilter: null, // {types?: Set<typeId>, minValue?: number}
   };
   const states = Array.isArray(statesData) ? statesData : null;
   const lensById = new Map(lensFile.lenses.map((l) => [l.id, l]));
-  const cityById = new Map(cities.map((c) => [c.id, c]));
+  const cityById = new Map(cityList.map((c) => [c.id, c]));
   const overlays = []; // app.registerOverlay(), sorted by z
   const staticLayers = []; // app.registerStaticLayer(), sorted by z (stable): drawn inside the cached static map
   const events = createEmitter();
@@ -243,7 +247,7 @@ async function main() {
     // Plates of cities beside an open dock stay clear of it (desktop docks only; phones use a bottom sheet).
     const d = isMobile() ? null : dockState();
     state.bannerBounds = d && d.open ? { x0: d.l, x1: cam.w - d.r } : null;
-    hits = drawBanners(ctx, cam, w, state, nation.yields, nation);
+    hits = drawBanners(ctx, cam, w, state, nation?.yields ?? [], nation);
     if (overlays.length) drawOverlays(ctx, cam, overlays, app, { dpr, zMin: 100 });
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     minimap.draw();
@@ -540,7 +544,7 @@ async function main() {
   }
 
   const panelCtx = () => ({
-    w, nation, states, cities,
+    w, nation, states, cities: cityList,
     onClose: () => clearSelection(),
     onPedia: () => pedia.open("Yields"),
     onState: (idx) => selectState(idx, { fly: true }),
@@ -626,7 +630,7 @@ async function main() {
       const lens = p.lens ? lensById.get(p.lens) || null : null;
       if (lens !== state.lens || state.band) setLens(lens);
       if (lens) dock.remember(lens.id);
-      const city = p.city ? cities.find((c) => c.id === p.city) : null;
+      const city = p.city ? cityList.find((c) => c.id === p.city) : null;
       const sIdx = p.state ? stateFromHash(p.state) : -1;
       stateHashRef = sIdx >= 0 ? { idx: sIdx, raw: p.state } : null;
       if (city) {
@@ -668,7 +672,7 @@ async function main() {
   document.querySelector(".search-kbd")?.setAttribute("title", "Press / or Ctrl K to search");
 
   const search = initSearch({
-    cities,
+    cities: cityList,
     states: w.raw.states.map((s, i) => ({ name: states?.[i]?.name || s.name, abbr: s.abbr, population: states?.[i]?.population })),
     onPick(r) {
       if (r.kind === "city") selectCity(r.city, { fly: true });
@@ -742,7 +746,7 @@ async function main() {
     c.setTransform(1, 0, 0, 1, 0, 0);
     shareVignette(c, W, H, snap, k);
     c.setTransform(k, 0, 0, k, 0, 0);
-    drawBanners(c, snap, w, shot, nation.yields, nation);
+    drawBanners(c, snap, w, shot, nation?.yields ?? [], nation);
     c.setTransform(1, 0, 0, 1, 0, 0);
     return true;
   }
@@ -800,7 +804,7 @@ async function main() {
 
   // National reports under the top-bar stats.
   const reports = initYieldReports({
-    nation, states, cities, lenses: lensFile.lenses, lensVintage: lensFile.vintage,
+    nation, states, cities: cityList, lenses: lensFile.lenses, lensVintage: lensFile.vintage,
     // A row picked from a report opens the place's panel; keyboard focus follows it there.
     onState: (idx) => { selectState(idx, { fly: true }); focusPanel(); },
     onCity: (city) => { selectCity(city, { fly: true }); focusPanel(); },
@@ -1168,7 +1172,7 @@ async function main() {
   }
   Object.assign(app, {
     // data. Optional files arrive via loadData(name) (and the "data" event); see docs/DATA_CONTRACTS.md.
-    data: { world, cities, states, nation, lenses: lensFile, resources, sources: sources || [], districts: null },
+    data: { world, cities: cityList, states, nation, lenses: lensFile, resources, sources: sources || [], districts: null },
     loadData,
     loadDistricts: () => loadData("districts"),
     w, cam, state, cityById, lensById,

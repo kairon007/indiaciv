@@ -51,6 +51,12 @@ function injectCss() {
 }
 
 export function install(app) {
+  // Every advisor explores the national figures (nation.json). A data build without it has nothing for them to
+  // show, and a dashboard of zeroes would be a lie, so the advisors stay out of it.
+  if (!app.data.nation) {
+    console.info("advisors: no nation.json in this data build; not installed");
+    return false;
+  }
   injectCss();
   let data = null, dataP = null;
   let dock = null;

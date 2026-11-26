@@ -17,6 +17,10 @@ export function initPedia(data) {
   const nav = document.getElementById("pedia-nav");
   const body = document.getElementById("pedia-body");
   const srcName = (id) => data.sources?.find((s) => s.id === id)?.title || id || "";
+  // nation.json may not be in this data build yet; the pages that need it say so instead of showing nothing.
+  const nation = data.nation || null;
+  const vintage = nation?.vintage || "";
+  const gdpVintage = nation?.gdp_vintage || "";
   let restoreFocus = null;
 
   const h2 = (ic, fb, text) => `<h2>${icon(ic, fb, { size: 24 })}<span>${esc(text)}</span></h2>`;
@@ -41,14 +45,15 @@ export function initPedia(data) {
       ${h2("y-production", "⚙️", "Yields")}
       <p>Civilization's yields mapped onto real measures. Job-based yields count <i>residents</i> employed in an industry
       (where workers live, not where they work). <b>Gold is GDP</b>: output per year, counted where the work is done.</p>
-      <table>${data.nation.yields.map((y) => `<tr><td class="ic" style="color:${esc(y.color)}">${glyph(y, 26)}</td><td><b style="color:${esc(y.color)}">${esc(y.label)}${y.key === "gold" ? " (GDP)" : ""}</b><br>${esc(y.description)}</td></tr>`).join("")}</table>
+      ${nation ? `<table>${nation.yields.map((y) => `<tr><td class="ic" style="color:${esc(y.color)}">${glyph(y, 26)}</td><td><b style="color:${esc(y.color)}">${esc(y.label)}${y.key === "gold" ? " (GDP)" : ""}</b><br>${esc(y.description)}</td></tr>`).join("")}</table>`
+        : `<p class="muted">This data build has no nation.json yet, so the national yields are not listed.</p>`}
       <h4>Amenities &amp; housing</h4>
       <p>Unemployment = unemployed ÷ civilian labour force. Rent ÷ income = median gross rent × 12 ÷ median household
       income: a rough affordability signal, not a household-level burden rate.</p>`,
     States: () => `
       ${h2("terrain", "🗺️", "States")}
       <p>Click any land hex without a city to open its state. A state's numbers are the state totals and medians from the
-      same tables as the cities (${esc(data.nation.vintage)}${data.nation.gdp_vintage ? `; GDP from ${esc(data.nation.gdp_vintage)}` : ""}),
+      same tables as the cities${vintage ? ` (${esc(vintage)}${gdpVintage ? `; GDP from ${esc(gdpVintage)}` : ""})` : ""},
       not the sum of its cities, so rural areas count too.</p>
       <p><b>Ranks</b> ("#3 of 36") compare the 36 states and union territories; 1 is the largest.</p>
       <p>Urban regions that cross state lines are listed under every state they touch, with their

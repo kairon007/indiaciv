@@ -9,7 +9,7 @@ import { yieldGrid, amenities, industries, gdpRow, popLine, growthSpan, showPane
  */
 export function openStatePanel(idx, ctx) {
   const { w, nation } = ctx;
-  const n = nation.nation;
+  const n = nation?.nation || {};
   const geo = w.raw.states[idx] || {};
   // states.json is in the same order as world.json states; fall back to matching by code.
   let st = ctx.states?.[idx];
@@ -32,6 +32,8 @@ export function openStatePanel(idx, ctx) {
     : `<p class="muted">No urban regions in this state's data.</p>`;
 
   const hasEcon = st.population != null || st.yields;
+  // The source line needs nation.json (the vintage); without it there is no source to cite.
+  const source = nation ? `Source: ${esc(nation.vintage || "")}${nation.gdp_vintage ? `; GDP: ${esc(nation.gdp_vintage)}` : ""}. ` : "";
   showPanel({
     kind: "state",
     stripe: css(w.stateColor[idx] || [190, 190, 190]),
@@ -45,7 +47,7 @@ export function openStatePanel(idx, ctx) {
       { title: "Biggest cities", html: cityRows },
       !hasEcon && { title: "Data", html: `<p class="muted">State statistics are not in this data build (states.json is missing).</p>` },
     ],
-    foot: `Source: ${esc(nation.vintage)}${nation.gdp_vintage ? `; GDP: ${esc(nation.gdp_vintage)}` : ""}. Ranks are among the ${count} mapped states and union territories (1 = largest).`,
+    foot: `${source}Ranks are among the ${count} mapped states and union territories (1 = largest).`,
     onClose: ctx.onClose,
     onPedia: ctx.onPedia,
     wire(panel) {

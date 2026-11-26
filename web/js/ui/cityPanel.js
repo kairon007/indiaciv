@@ -8,7 +8,7 @@ import { yieldGrid, amenities, industries, gdpRow, popLine, growthSpan, showPane
  */
 export function openCityPanel(city, ctx) {
   const { w, nation } = ctx;
-  const n = nation.nation;
+  const n = nation?.nation || {};
   const owner = city.cell != null ? w.raw.owner[city.cell] : -1;
   const col = css(w.stateColor[owner] || [190, 190, 190]);
 
@@ -34,8 +34,12 @@ export function openCityPanel(city, ctx) {
       { title: "Amenities &amp; Housing", html: amenities(city, n) + gdpRow(city) },
       { title: "Districts · where people work", html: industries(city, nation) },
     ],
-    foot: `Source: ${esc(nation.vintage)}${nation.gdp_vintage ? `; GDP: ${esc(nation.gdp_vintage)}` : ""}.
-      Green ×N = this industry's share of jobs is N× the country's share.`,
+    // Without nation.json there is no source line and no national share to compare against, so the ×N legend
+    // goes too: a missing figure reads as missing, not as 0.
+    foot: nation
+      ? `Source: ${esc(nation.vintage || "")}${nation.gdp_vintage ? `; GDP: ${esc(nation.gdp_vintage)}` : ""}.
+      Green ×N = this industry's share of jobs is N× the country's share.`
+      : "",
     onClose: ctx.onClose,
     onPedia: ctx.onPedia,
     wire(panel) {
