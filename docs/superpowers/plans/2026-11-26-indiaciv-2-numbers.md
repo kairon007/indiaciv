@@ -71,7 +71,7 @@ each task's report, and re-probe at implementation time** — reachability chang
 |---|---|---|
 | **The `www.` prefix matters.** `www.censusindia.gov.in` and `nada.nic.in` time out from this machine (connect timeout after 75 s), but **`censusindia.gov.in` without `www.` serves the NADA catalogue downloads directly**, and `mospi.gov.in` answers too. Every earlier "unreachable" verdict for the Census was an artefact of the prefix. |
 | Census PCA, district level | `https://censusindia.gov.in/nada/index.php/catalog/6191/download/9268/DDW_PCA0000_2011_Indiastatedist.xlsx` | **reachable** — 1,376,414 B, sha256 `7a8f70d4…`; **byte-identical** to the two GitHub mirrors, so the mirror is a *verified* fallback, not a hope. Parses with the project's stdlib reader: 2,029 rows (India + 35 states + 640 districts, each Total/Rural/Urban) × 94 fields — `No_HH, TOT_P, TOT_M, TOT_F, P_06 …, P_LIT, P_ILL, TOT_WORK_P, MAINWORK_P, MAIN_CL_P, MAIN_AL_P, MAIN_HH_P, MAIN_OT_P, MARGWORK_P, MARG_CL_P, …, NON_WORK_P` |
-| Census PCA, urban agglomeration | `https://censusindia.gov.in/nada/index.php/catalog/45261/download/48987/PCA11-UA-0000.xlsx` | **reachable** — 2,031,740 B; `Data` sheet, 3,320 rows; columns `ST Code, DT Code, SubDT Code, Town Code, UA Code, UA Name, Level, Ward From, Ward To, No_HH, TOT_P, …` — `Level` 0 is the UA, 1 its town, 2 its ward. **The 393 cities, their populations and their member towns and districts all come from this one file.** |
+| Census PCA, urban agglomeration | `https://censusindia.gov.in/nada/index.php/catalog/45261/download/48987/PCA11-UA-0000.xlsx` | **reachable** — 2,031,740 B, sha256 `c38d96e0…`; `Data` sheet, 3,319 rows; columns `ST Code, DT Code, SubDT Code, Town Code, UA Code, UA Name, Level, Ward From/To, No_HH, TOT_P, …` — `Level` 0 is the UA, 1 its constituent group, 2 a town/ward, 3 or blank a single-town UA. **It carries 298 UA-level rows, not 393** — 220,162,820 persons against a Census urban total of 377,106,125, i.e. **58 % of urban India** — and nine states have no UA row at all (Sikkim, Arunachal Pradesh, Nagaland, Mizoram, Tripura, D&NH, Lakshadweep, A&N). The UA code is also **not unique** (61 distinct codes for 298 rows), so a city's key must be **`(state, ua_code)`**, never the code alone. |
 | Census basic population figures (tehsil level) | `https://censusindia.gov.in/nada/index.php/catalog/42559/download/46185/2011-IndiaStateDistSbDistTwn-0000.xlsx` | **reachable** — 16,044,425 B; 28,390 rows: 1 India + 35 states + 640 districts + **5,988 sub-districts**, each with `No_HH, TOT_P, TOT_M, TOT_F, …`. **This is the tehsil population the district crosswalk needs — no SHRUG required.** |
 | Census 2011 town/village directory | `https://github.com/yashveeeeeeer/india-geodata/releases/download/census/2011/PC11_TV_DIR.csv.7z` (3.09 MB) | **reachable**; `bsdtar` extracts it; 657,010 rows; columns `State Code, District Code, Sub District Code, Town-Village Code, Town-Village Name` |
 | Census C-01, religious community | catalogue `11361`, file `DDW00C-01 MDDS.XLS` | catalogue located; the download was not checked |
@@ -80,7 +80,11 @@ each task's report, and re-probe at implementation time** — reachability chang
 | MoSPI State Domestic Product | `https://mospi.gov.in/sites/default/files/press_releases_statements/Statewise_SDP.xls` | **reachable** — 210,432 bytes, `application/vnd.ms-excel` (BIFF) |
 | AISHE | `https://aishe.gov.in/` | reachable; the report file URL must be found and verified in Task 6 |
 | `www.iso.org` | the ISO OBP browser | 403 to plain requests — **not** a usable source |
-| PLFS · NITI SDG Index · NFHS-5 · the Metropolitan Region table | — | **not yet located.** The Census MR table (29 metros, and the UA→MR assignment) is the one Census input still missing; without it the cities still appear, but without their metro grouping |
+| PLFS | ✅ PDF only | `https://www.mospi.gov.in/sites/default/files/publication_reports/AnnualReport_PLFS2023-24L2.pdf` — 26.9 MB, 572 pp. Statement 7 = workers by broad NIC-2008 division; Appendix A Table 26 = 4-digit NIC-2008 all-India, Table 27 = NIC-2008 sections per State/UT. **The PDF's font layer is subsetted, so naive text extraction finds zero occurrences of "NIC" — a real text extractor is needed, and no machine-readable XLSX was found.** |
+| NITI SDG India Index | ✅ state-level only | `https://www.niti.gov.in/sites/default/files/2024-07/SDG_India_Index_2023-24.pdf` (356 pp, 36 states, 16 goals, 113 indicators) and `…/2024-07/SDA_INDIA.pdf`. **District scores exist only for the eight North-Eastern states** (`…/2025-07/SDG-NER-Report.pdf`). MPI: `…/2023-08/India-National-Multidimentional-Poverty-Index-2023.pdf` — **state-level only**. |
+| NFHS-5 district indicators | ⚠️ mirrors only | IIPS's own server no longer serves the factsheets (`rchiips.org` → 404 / connect fail). Reachable: `https://raw.githubusercontent.com/SaiSiddhardhaKalla/NFHS/main/India.csv` (73,631 rows, carries the 2011 census district codes) and `https://raw.githubusercontent.com/pratapvardhan/NFHS-5/master/NFHS-5-Districts.csv` (35,464 rows), plus the government-side catalogue at `data.gov.in/catalog/national-family-health-survey-5-nfhs-5-india-districts-factsheet-data-provisional`. **Third-party redistributions — the Almanac credits IIPS, not the account.** |
+| Census C-01, religion | ✅ but BIFF | `https://censusindia.gov.in/nada/index.php/catalog/11361/download/14474/DDW00C-01` — 52,736 B, **BIFF8 `.xls` (OLE2), not OOXML**. The project's reader is OOXML-only, so a BIFF reader is required (see Task 5). |
+| **Census UA→MR (the 29 metros)** | ❌ **does not exist in any reachable place** | The NADA master catalogue enumerates **all 779 Census 2011 tables and not one is a Metropolitan Region table**; the UA workbook has no MR column; the DataMeet release has no MR asset. The 29 MRs must be **hand-built** from the Census's own MR definition and published like the district crosswalk, or dropped. |
 
 **The rule this table exists to enforce:** every source has more than one candidate URL, the
 official one is always first and always the one named in the `SourceInfo`, and the manifest records
@@ -236,7 +240,7 @@ git add pipeline/sources/district_changes.py pipeline/build/districts.py data/in
 
 ---
 
-### Task 3: Cities — 393 Urban Agglomerations and 29 Metropolitan Regions
+### Task 3: Cities — the urban agglomerations the Census publishes, and the metros
 
 **Files:**
 - Create: `indiaciv/pipeline/sources/census_ua.py`, `indiaciv/pipeline/build/cities.py`
@@ -253,10 +257,25 @@ git add pipeline/sources/district_changes.py pipeline/build/districts.py data/in
    `https://censusindia.gov.in/nada/index.php/catalog/45261/download/48987/PCA11-UA-0000.xlsx`
    (2.0 MB, verified reachable): the `Data` sheet has 3,320 rows with
    `ST Code, DT Code, SubDT Code, Town Code, UA Code, UA Name, Level, Ward From, Ward To, No_HH,
-   TOT_P, …`. `Level` 0 is the urban agglomeration, 1 its constituent town, 2 its ward. **The 393
-   cities are the `Level` 0 rows**, each with its UA code, UA name, population, and its member
-   towns and districts. Same candidate-and-skip discipline as Task 1, and the catalogue id is
-   recorded in `_files`.
+   TOT_P, …`. `Level` 0 is the urban agglomeration, 1 its constituent group, 2 a town or ward, and
+   3 or blank a single-town UA. Same candidate-and-skip discipline as Task 1, and the catalogue id
+   is recorded in `_files`.
+   **What the file actually holds, and what it does not:** it carries **298 UA-level rows, not 393**
+   — 220,162,820 persons against a Census urban total of 377,106,125, i.e. **58 % of urban India**
+   — and **nine states have no UA row at all** (Sikkim, Arunachal Pradesh, Nagaland, Mizoram,
+   Tripura, D&NH, Lakshadweep, A&N). State coverage is uneven (Maharashtra 15 UAs, Tamil Nadu 25,
+   Karnataka 11). The plan's earlier "exactly 393 cities" was a **planning assumption, not the
+   published data**, and it cannot pass as an acceptance check.
+   **The UA code is not unique** — 61 distinct codes serve 298 rows (e.g. `500400000` is Srinagar
+   *and* Batala *and* Kozhikode) — so a city's key must be **`(state, ua_code)`**, never the code
+   alone.
+   **Before building, try the A-04 series** (`PC11_A04-I…VI`, e.g.
+   `https://censusindia.gov.in/nada/index.php/catalog/42876/download/46544/CLASS_I.xlsx`), which
+   lists towns and UAs by population-size class with 1901 and 2011 variation — it may carry the UAs
+   the PCA-UA file omits. If it does, use it and say so. If it does not, **the city set is the
+   ~298 the Census publishes**, the Almanac must say "the N urban agglomerations the Census 2011
+   publishes, covering 58 % of urban India", and Task 10's acceptance check must change with it.
+   **Never pad the city list from a third-party dataset to reach a number.**
    **The Metropolitan Region table is a separate Census file and is not yet located.** The 29 MRs
    and the UA→MR assignment must come from it; the UA workbook carries no MR column. If it cannot
    be found, **the cities still ship and the metro grouping does not** — say so in the Almanac
@@ -266,28 +285,37 @@ git add pipeline/sources/district_changes.py pipeline/build/districts.py data/in
 2. **393 cities.** One city per Urban Agglomeration, carrying `name`, `ua_code`, `population`,
    `states` (the abbrs it touches), `components` (its constituent towns) and `mr` (the
    Metropolitan Region code or `null`).
-3. **29 metros.** One row per Census Metropolitan Region, carrying its member UAs and, through
-   them, its member districts — the district list is what GDP aggregation and the `footprint` cell
-   list need.
+3. **The metros — hand-built, because no publisher's table exists.** There is **no reachable
+   UA→MR table**: the NADA catalogue enumerates all 779 Census 2011 tables and not one is a
+   Metropolitan Region table, the UA workbook has no MR column, and the DataMeet release has no MR
+   asset. So build the 29 MRs **by hand from the Census's own published MR definition** — a UA of
+   1 million or more plus the contiguous UAs sharing its core district — and ship it as a
+   **published crosswalk**, exactly like the district crosswalk in Task 2: every row records the MR,
+   its member UAs, the rule used, and the source of the rule. Each MR carries its member UAs and,
+   through them, its member districts — the district list is what GDP aggregation and the
+   `footprint` cell list need.
+   **If the crosswalk cannot be built honestly, drop the metro layer** and say so in the Almanac.
+   A metro grouping invented to fill a slot is worse than no metro layer.
+   **The MR id is not five digits** — that was the US CBSA id shape and there is no id to point at.
+   Give each MR a code of this build's own (a two-digit ordinal is enough), and move
+   `pipeline/check.py:328` and `docs/DATA_CONTRACTS.md:115` **together** with it.
 4. **Positions.** Match UA names against the OSM `places` interim, with a **curated override table**
    for the top ~120 agglomerations where the two naming schemes disagree ("Greater Mumbai" /
    "Mumbai", "Bengaluru Urban" / "Bengaluru"). The override table is published in the Almanac.
 5. **A UA with no matched position** is placed at the centroid of its constituent towns, or
    **dropped with a NOTE** — **never drawn at (0, 0)**.
-6. **The MR id shape.** The MR id is a **5-digit** code. `pipeline/check.py:328` and
-   `docs/DATA_CONTRACTS.md:115` still demand the US 5-digit *city* id; move the contract and the
-   check **together** in this task, and say in the commit body that they moved.
-
 **Verify.**
 
-- `cities.json` has exactly 393 cities and 29 metros.
+- `cities.json` holds one city per UA the Census publishes (298 unless the A-04 series turns out
+  to carry more), plus 29 metros if the MR crosswalk was built honestly — and the counts match
+  what the Almanac says.
 - Every city has a position inside India's bounding box, and none is at (0, 0).
 - The sum of the city populations equals the Census urban total to ±0.1%.
 
 - [ ] **Step 2: Commit**
 
 ```bash
-git add pipeline/sources/census_ua.py pipeline/build/cities.py tests/test_cities.py pipeline/check.py docs/DATA_CONTRACTS.md && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(build): 393 urban agglomerations and 29 metropolitan regions"
+git add pipeline/sources/census_ua.py pipeline/build/cities.py tests/test_cities.py pipeline/check.py docs/DATA_CONTRACTS.md && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(build): india's urban agglomerations and metropolitan regions"
 ```
 
 ---
@@ -347,6 +375,9 @@ git add pipeline/build/world.py tests/test_india_world.py && git -c user.name="m
    catalogue's OOXML (`State_wise_SDP-17032025_GSDP_Current.xlsx`) when it is reachable, and fall
    back to the BIFF file. **If the BIFF fallback is used**, add a minimal BIFF reader beside the
    existing OOXML reader in `pipeline/sources/_resource_util.py` — extend it, do not replace it.
+   **That reader now has three consumers**, not one: the MoSPI SDP `.xls`, the Census C-01
+   religion `.xls` (BIFF8/OLE2 — `pipeline/sources/census_religion.py` in Task 7) and the
+   Ministry of Ports cargo `.xls` (Plan 3). Build it once and reuse it.
 2. **What to build.** `states.json`, one row per state and union territory, in the same order as
    `world.json`'s `states`: `gsdp` (₹ crore, current prices), `gsdp_vintage`, `population` (from
    the Census), `per_capita` (₹), `growth` (the state's own series — `null` where absent),
@@ -380,12 +411,15 @@ git add pipeline/sources/mospi_gsdp.py pipeline/build/states.py pipeline/sources
 
 **What to do.**
 
-1. **PLFS.** MoSPI's Periodic Labour Force Survey annual report tables, for employment by
-   **NIC-2008 division** and the unemployment rate. If the annual report is not reachable, the
-   source degrades: the lens reports a `NOTE` and the nation file omits the industry breakdown —
-   **it does not write zeros**.
-2. **`nation.json`.** `population` (the Census 2011 total), `gsdp` and `gsdp_vintage` (the national
-   total from the same MoSPI release), `unemployment` (with its own vintage), `yields` (the five
+1. **PLFS.** MoSPI's Periodic Labour Force Survey annual report, for employment by **NIC-2008
+   division** and the unemployment rate. It is reachable as a **PDF only**
+   (`https://www.mospi.gov.in/sites/default/files/publication_reports/AnnualReport_PLFS2023-24L2.pdf`,
+   572 pp) — every state-wise XLSX path 404s — and **its font layer is subsetted, so naive text
+   extraction returns zero occurrences of "NIC"**. A real text extractor is needed, and the tables
+   are dense: Statement 7 (broad divisions, rural/urban × sex, 2021-22 → 2023-24), Appendix A
+   Table 26 (4-digit NIC-2008, all-India) and Table 27 (NIC-2008 sections per State/UT). If the
+   report cannot be parsed, the source degrades: the lens reports a `NOTE` and the nation file omits
+   the industry breakdown — **it does not write zeros**.
    Indian yields, per the spec's §8 table), and `industries` — **India's NIC-2008 divisions at the
    same level of detail as the US ACS list**, so the Employment panel keeps its depth.
    **The five yields give exactly the seven top-bar cards the US build shows**, in the same order:
@@ -440,14 +474,21 @@ git add pipeline/sources/plfs.py pipeline/build/nation.py tests/test_nation.py &
 
 1. **The lens set**, per the spec's §9 table. Each lens keeps the `usaciv` contract: a caveat
    string, a computed 2nd–98th percentile domain, and a `higher_is` direction.
-   `density` (people/km²) · **`per_capita` (₹ per person — NITI's district per-capita income,
-   the lens that replaces the US `income` lens, which the spec drops)** · `literacy` (%) ·
+   `density` (people/km²) · **`per_capita` (₹ per person — NITI's per-capita income, the lens
+   that replaces the US `income` lens, which the spec drops)** · `literacy` (%) ·
    `sex_ratio` (females per 1,000 males) ·
-   `urbanisation` (%) · `poverty` (NITI MPI, %) · `sdg_score` (NITI) · `health` (NFHS-5) ·
+   `urbanisation` (%) · `poverty` (NITI MPI, %) — **state level only** · `sdg_score` (NITI) — **state level only** · `health` (NFHS-5) ·
    `electricity` (%) · `unemployment` (PLFS, %) · `faith` (C-01, adherents per 100) ·
    `faith_tradition` (largest religious group) · `landcover` (WorldCover, not OSM) ·
    `disasters` (NDMA/SDMA declarations) · `broadband` (TRAI/BharatNet — **state level only**).
-2. **The dropped lenses, with the reason stated in the Almanac:** `degrees` (no Indian equivalent
+0. **Three lenses are state-level only, and the Almanac must say so.** NITI's SDG India Index
+   publishes composite scores for the 36 states and union territories; **district scores exist only
+   for the eight North-Eastern states**. Its MPI is state-level too, and **no district
+   per-capita-income file was found at all**. So `sdg_score`, `poverty` and `per_capita` are
+   **state-level lenses**: they colour the states, and a district reads `null` with the lens's
+   caveat. **Never map a state figure onto a district.** If a district estimate is ever derived,
+   it is flagged `estimated` and marked ≈, exactly like district Gold.
+1. **The dropped lenses, with the reason stated in the Almanac:** `degrees` (no Indian equivalent
    at the same granularity; `literacy` covers it), `veterants` (no Indian register), `amenities`
    (no CDC PLACES equivalent; `poverty` and `health` replace it), `income` (ACS income — the lens
    itself is dropped; NITI's district per-capita income replaces it as **`per_capita`**, with a

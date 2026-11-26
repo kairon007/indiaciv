@@ -44,14 +44,14 @@ services move their files around, and each task must record the URL it actually 
 
 | Source | Route | Result on 2026-11-27 |
 |---|---|---|
-| UNESCO World Heritage List | `https://whc.unesco.org/en/list/xml/` | **403** to plain requests (Cloudflare) — the spec already flags this; a fallback is required |
+| UNESCO World Heritage List | `https://whc.unesco.org/…` | **403 on every path**, any User-Agent, http and https — hard-blocked. **The PIB annexure works**: `https://static.pib.gov.in/WriteReadData/specificdocs/documents/2024/aug/doc202488369601.pdf` (Sl.No. / Site / State / Year) and the current release `https://pib.gov.in/PressReleasePage.aspx?PRID=2303427&reg=48&lang=1` — **45 properties** (37 cultural, 7 natural, 1 mixed), after Sarnath's inscription in July 2026. **No coordinates in any PIB document** — take them from OSM named features. |
 | UNESCO, human-facing | `https://whc.unesco.org/en/list/` | 403 as well |
-| Global Energy Monitor trackers | `https://globalenergymonitor.org/projects/global-coal-plant-tracker/` | **reachable** (200); the per-tracker data files sit behind versioned upload URLs — a 2024-11 path returns **410 Gone**, and the trackers' own data is hosted on Google Drive. The task must take the current URL from the tracker's own "Download data" link and record it |
+| Global Energy Monitor trackers | `https://globalenergymonitor.org/projects/global-coal-plant-tracker/` | **reachable** (200). Country-level summary tables are fetchable as CSV (Google Sheets export, July 2026 release). **The unit-level tracker — the thing that gives per-plant MW — is not URL-addressable**: it sits behind an interactive form that POSTs to a Supabase RPC and then a presigned S3 URL, and `…/coal-data-explorer` 403s. A plain `Source.download()` cannot get it. |
 | Archaeological Survey of India | `https://asi.nic.in/` | **reachable** (200) |
-| CEA installed capacity | `https://cea.nic.in/…` | site reachable; the dashboard's Excel endpoint needs the **real report UUID** from the dashboard page, which the task must read |
-| AAI airports | `https://www.aai.aero/en/airports` | site reachable, that path 404s; the traffic tables live under a different path |
-| Ministry of Ports | `https://mport.gov.in/` | **unreachable** from this machine — do not make it the only route |
-| MoEFCC | `https://www.moef.gov.in/` | **unreachable** from this machine |
+| CEA installed capacity | `https://cea.nic.in/reports/dashboardView?headingId=107&subHeadingId=1003&subSubHeadingId=10014&lang=en` → `https://cea.nic.in/api/dashboardReports/download-excel/en/<uuid>` | **reachable** — the dashboard page carries the UUID. **The UUID rotates monthly**, so the source must scrape the dashboard page on every run rather than hardcode one. State × fuel (Coal/Lignite/Gas/Diesel/Thermal/Nuclear/Hydro/RES/Total), latest 31.10.2026 |
+| AAI airports | `https://www.aai.aero/en/business-opportunities/aai-traffic-news` → `https://www.aai.aero/sites/default/files/traffic-news/<Mon>2k26Annex<N>.pdf` | **reachable** — PDFs for Jan–Oct 2026. Annexure-III is **airport-wise passengers**, Annexure-IV freight, Annexure-V region-wise, Annexure-VI State/UT traffic |
+| Ministry of Ports | `https://shipmin.gov.in/` (**not** `mport.gov.in`, which is dead) | **reachable** — `…/Cargo%20Traffic%20at%20Major%20Ports_0.xls` (25,600 B, BIFF) with port-wise cargo FY 2001-02 → 2025-26(P) for 13 port entities, `…/BPS%202024-25_compressed.pdf` (Basic Port Statistics) and monthly per-port PDFs through Oct 2026 |
+| MoEFCC | `https://moef.gov.in/` (**not** `www.moef.gov.in`) | the apex host is **reachable** (the `www.` host times out), and `/wildlife`, `/wildlife-wl` and `/wildlife-notification` answer — but **no protected-area list file is published there**. The parks half of the wonders layer therefore has no sourced path. |
 | OSM extract (Plan 1) | `data/interim/osm_vector_*.json` | **already on disk** — Plan 3 reads the existing per-layer interims and downloads nothing |
 
 **The rule this table exists to enforce:** the OSM extract is the one source Plan 3 does not have
@@ -149,21 +149,24 @@ git add pipeline/build/infrastructure.py tests/test_infrastructure.py && git -c 
    dashboard (the `download-excel` endpoint needs the report's **UUID**, which the dashboard page
    carries) and record it. If the workbook is unreachable, the **Energy advisor** degrades to a
    NOTE and the per-state capacity figures are absent — **not zero**.
-2. **GEM.** The Global Coal / Solar / Wind Plant Tracker CSVs, for **per-plant MW**. Take the
-   current download URL from the tracker's own download link — the 2024-11 path is already 410
-   Gone, and the trackers now serve their data from Google Drive. Licence **CC BY 4.0**, so
-   attribute GEM in the Almanac.
-3. **The honest caveat.** GEM tracks coal, solar and wind but **not all gas or hydro**. The Almanac
-   says so, and the advisor's totals are marked as covering those fuels.
-4. **The power sites.** The OSM `power=plant` features give the location and the type; GEM gives
-   the capacity where it has it, and CEA gives the state total. A plant with an OSM location but
-   no GEM capacity shows its type and **no capacity** — never 0 MW, which would read as "a
-   zero-megawatt plant".
+2. **GEM — country-level only.** The Global Coal / Solar / Wind Plant Tracker's **summary tables**
+   are fetchable as CSV (Google Sheets export, July 2026 release) and are **CC BY 4.0**, so
+   attribute GEM in the Almanac. **The unit-level tracker — the thing that gives per-plant MW — is
+   not URL-addressable**: it sits behind an interactive form that POSTs to a Supabase RPC and then a
+   presigned S3 URL, and the data-explorer page 403s. A plain `Source.download()` cannot reach it,
+   and POSTing a person's email to a third party on every build is not acceptable.
+   **So per-plant MW is not available.** A plant's capacity is `null` unless a published source
+   gives it; it is never 0 MW, which would read as "a zero-megawatt plant".
+3. **The honest caveat.** GEM tracks coal, solar and wind but **not all gas or hydro**, and the
+   Almanac must say so — even the country totals are partial.
+4. **The power sites.** The OSM `power=plant` features give the location and the type; CEA gives
+   the state total. A plant with no published capacity shows its type and **no capacity**.
 
 **Verify.**
 
-- Each state's capacity sum from the plants is **less than** the state's CEA total (GEM is not
-  exhaustive) — a negative gap is a finding, and the report must state the ratio.
+- Each state's capacity sum from the plants is **less than** the state's CEA total, because the
+  plants are not exhaustive and most have no capacity at all — a negative gap is expected, and the
+  report must state the ratio rather than treat it as an error.
 - Every power plant carries a vintage and, where it has one, a capacity with its source.
 
 - [ ] **Step 2: Commit**
@@ -182,15 +185,18 @@ git add pipeline/sources/cea_capacity.py pipeline/sources/gem_plants.py tests/te
 
 **What to do.**
 
-1. **Airports.** AAI's monthly traffic statistics: passenger counts and cargo by airport. The
-   `/airports` path 404s; find the real path and record it. Rank the airports by annual
-   passengers.
-2. **Ports.** The major-port traffic tables from the Ministry of Ports and the port authorities:
-   cargo tonnage by port. `mport.gov.in` is unreachable from the build machine, so the source
-   needs at least one more candidate — the individual port authorities' own published traffic
-   figures are the fallback. A port with no published tonnage still appears on the map with its
+1. **Airports.** AAI's monthly traffic news: passenger counts and cargo **by airport**, from
+   `https://www.aai.aero/en/business-opportunities/aai-traffic-news` → the monthly Annexure PDFs
+   (Annexure-III passengers, Annexure-IV freight). **PDFs only**, and they are Hindi-first documents
+   with a dense tabular layout — the English/ASCII columns are extractable, but this needs a careful
+   parser, not a text scrape. Rank the airports by the cumulative Apr–Oct figure.
+2. **Ports.** The major-port cargo tables from the Ministry of Ports, Shipping and Waterways —
+   **`shipmin.gov.in`**, not `mport.gov.in`, which is dead.
+   `…/Cargo%20Traffic%20at%20Major%20Ports_0.xls` (BIFF) gives port-wise cargo FY 2001-02 →
+   2025-26(P) for 13 port entities; the Basic Port Statistics PDF adds the per-port, per-commodity
+   breakdown, and monthly per-port PDFs run to Oct 2026. **The `.xls` is BIFF8**, so it uses the BIFF
+   reader Plan 2 Task 5 adds. A port with no published tonnage still appears on the map with its
    name and **no tonnage**.
-3. **The glyphs.** A runway glyph sized by annual passengers, and a harbour glyph sized by annual
    cargo tonnage — the same art Plan 3's map layers use for the tiles.
 
 **Verify.**
@@ -206,25 +212,33 @@ git add pipeline/sources/aai_airports.py pipeline/sources/major_ports.py tests/t
 
 ---
 
-### Task 4: Wonders — UNESCO, the national parks and the monuments
+### Task 4: Wonders — UNESCO and the monuments (no published park list, so no park layer)
 
 **Files:**
-- Create: `indiaciv/pipeline/sources/unesco_wh.py`, `indiaciv/pipeline/sources/national_parks.py`,
-  `indiaciv/pipeline/sources/asi_monuments.py`
+- Create: `indiaciv/pipeline/sources/unesco_wh.py`, `indiaciv/pipeline/sources/asi_monuments.py`
+  (**not** `national_parks.py` — no published park list exists, so the parks layer does not ship)
 - Modify: `indiaciv/pipeline/build/wonders.py` (rewrite — inherited US builder)
 - Test: `indiaciv/tests/test_wonders.py`
 
 **What to do.**
 
-1. **UNESCO World Heritage.** **43 properties** (37 cultural, 7 natural, 1 mixed), all of them,
-   ranked by inscription year. `whc.unesco.org` returns **403** to plain requests, so the source
-   needs the fallback chain the spec already describes: the MoEFCC/PIB annexure PDF (the 42-property
-   list with state and inscription year) and, for coordinates, OSM named features. Whichever route
-   is used is cited in the Almanac — and if the list has 42 rather than 43 properties, the Almanac
-   says **42**, with the reason, rather than claiming 43.
-2. **National parks and sanctuaries** from MoEFCC, ranked by protected area where published.
-   `www.moef.gov.in` is unreachable from the build machine, so this source needs a candidate that
-   works, or it degrades to an absent layer.
+1. **UNESCO World Heritage.** `whc.unesco.org` is **403 on every path** — hard-blocked — so the
+   source uses the **PIB annexure** instead: the GoI's own list of every property with its state and
+   inscription year. The current release (August 2026) has **45 properties — 37 cultural, 7 natural,
+   1 mixed** — after Sarnath's inscription in July 2026; Maratha Military Landscapes took it to 44 in
+   March 2025. **The plan's earlier "43 properties (37 cultural, 7 natural, 1 mixed)" was wrong
+   twice: the count was stale, and its own arithmetic (37+7+1) already said 45.** The Almanac must
+   print the number the PIB list actually carries, with its date.
+   **No PIB document carries coordinates**, so they come from OSM named features. The PIB list is a
+   **Government work** — a licence improvement over the plan's own fallback, not a compromise.
+2. **National parks and sanctuaries — no published list, so the layer is absent.** The MoEFCC apex
+   host (`moef.gov.in` — the `www.` host times out) answers, and `/wildlife`,
+   `/wildlife-notification` and `/wildlife-wl` all load, but **no protected-area list file is
+   published there**: the only PDFs those pages link are unrelated. Protected Planet's API needs a
+   registered token (401) and the WDPA is not CC-licensed. So **the parks half of the wonders layer
+   does not ship**, and the Almanac says why — Plan 3's rule is that a layer which cannot be
+   sourced is absent, never blank. (Hand-building from OSM `leisure=park` / `boundary=protected_area`
+   is a legitimate alternative, but then the rule must be published like the district crosswalk.)
 3. **ASI protected monuments** — the most numerous group — ranked by monument count per district.
    `asi.nic.in` is reachable.
 4. **The published selection rule**, verbatim: *every UNESCO World Heritage property, every national
@@ -242,7 +256,7 @@ git add pipeline/sources/aai_airports.py pipeline/sources/major_ports.py tests/t
 - [ ] **Step 2: Commit**
 
 ```bash
-git add pipeline/sources/unesco_wh.py pipeline/sources/national_parks.py pipeline/sources/asi_monuments.py pipeline/build/wonders.py tests/test_wonders.py && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(sources): india's world heritage, parks and monuments"
+git add pipeline/sources/unesco_wh.py pipeline/sources/asi_monuments.py pipeline/build/wonders.py tests/test_wonders.py && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(sources): india's world heritage sites and monuments"
 ```
 
 ---
