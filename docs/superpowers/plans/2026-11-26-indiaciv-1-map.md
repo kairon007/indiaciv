@@ -2064,6 +2064,20 @@ and change `COUNTY_FORMATS` / `COUNTY_TEXT` to:
 ```python
 DISTRICT_FORMATS = (LENS_FORMATS - {"category"}) | {"text", "km2"}  # categorical district columns are "text"
 DISTRICT_TEXT = ["district_code", "name", "state", "mr"]
+
+# India's district codes are FOUR digits (the Census of India 2011 district code, e.g. 0915
+# for Bijnor), not the five-digit US FIPS shape. `pipeline/check.py` still hard-requires
+# five digits — relax it to four in this task, and say so in the check's own text.
+
+# The districts interim keys districts by the Census 2011 district code ("0915"), while the
+# states interim keys states by shapeISO ("IN-UP") and abbr ("UP"). A hand-written crosswalk
+# from the Census state code ("09") to the state's abbr is therefore required.
+#
+# WARNING, verified against the Census D-11 listing and the NSS 68th-round microdata: the
+# Census district-code sequence is NOT the NSS microdata `District_Code` sequence. The two
+# diverge for many districts — Pilibhit is 0920 in the Census listing and 0921 in NSS,
+# Hardoi 0924 vs 0925, Unnao 0925 vs 0926, Lucknow 0926 vs 0927, Varanasi 0966 vs 0967.
+# Any join to NSS or PLFS microdata must use an explicit crosswalk, never the raw code.
 ```
 
 - [ ] **Step 2: Rename the county-specific checks**
