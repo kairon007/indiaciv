@@ -267,6 +267,7 @@ India publishes something the US does not.
 | Lens id | Name | Source | Unit |
 |---|---|---|---|
 | `density` | Population | Census 2011 | people / km² |
+| `per_capita` | Per capita income | NITI SDG India Index | ₹ per person |
 | `literacy` | Literacy | Census 2011 | % |
 | `sex_ratio` | Sex ratio | Census 2011 | females per 1,000 males |
 | `urbanisation` | Urban population | Census 2011 | % |
@@ -283,8 +284,9 @@ India publishes something the US does not.
 
 **Dropped, with the reason stated in the Almanac:** `degrees` (no Indian equivalent at the same
 granularity; `literacy` covers it), `veterans` (no Indian register), `amenities` (no CDC PLACES
-equivalent; `poverty` and `health` replace it), `income` (ACS income; NITI per-capita income replaces it
-at state/district level with a different definition).
+equivalent; `poverty` and `health` replace it), `income` (ACS income — the lens itself is dropped;
+NITI's district per-capita income replaces it at state and district level as the **`per_capita`**
+lens above, with a different definition, so the US lens's name and meaning are not carried over).
 
 Every lens keeps the `usaciv` contract: `null` never `0`, a caveat string, a computed 2nd–98th percentile
 domain, and a `higher_is` direction.

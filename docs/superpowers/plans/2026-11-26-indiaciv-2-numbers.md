@@ -69,17 +69,18 @@ each task's report, and re-probe at implementation time** — reachability chang
 
 | Source | Route | Result on 2026-11-27 |
 |---|---|---|
-| Census PCA, district level | `http://www.censusindia.gov.in/pca/DDW_PCA0000_2011_Indiastatedist.xlsx` | **unreachable** — connect timeout after 75 s |
-| the same, NADA catalogue | `https://censusindia.gov.in/nada/index.php/catalog/6191/download/9268/DDW_PCA0000_2011_Indiastatedist.xlsx` | same host, equally unreachable |
-| the same, GitHub mirror | `https://raw.githubusercontent.com/aumirza/census-dash/main/DDW_PCA0000_2011_Indiastatedist.xlsx` | reachable — but a **third-party mirror**: use only as a fallback, and keep the official URL as the manifest's primary |
+| **The `www.` prefix matters.** `www.censusindia.gov.in` and `nada.nic.in` time out from this machine (connect timeout after 75 s), but **`censusindia.gov.in` without `www.` serves the NADA catalogue downloads directly**, and `mospi.gov.in` answers too. Every earlier "unreachable" verdict for the Census was an artefact of the prefix. |
+| Census PCA, district level | `https://censusindia.gov.in/nada/index.php/catalog/6191/download/9268/DDW_PCA0000_2011_Indiastatedist.xlsx` | **reachable** — 1,376,414 B, sha256 `7a8f70d4…`; **byte-identical** to the two GitHub mirrors, so the mirror is a *verified* fallback, not a hope. Parses with the project's stdlib reader: 2,029 rows (India + 35 states + 640 districts, each Total/Rural/Urban) × 94 fields — `No_HH, TOT_P, TOT_M, TOT_F, P_06 …, P_LIT, P_ILL, TOT_WORK_P, MAINWORK_P, MAIN_CL_P, MAIN_AL_P, MAIN_HH_P, MAIN_OT_P, MARGWORK_P, MARG_CL_P, …, NON_WORK_P` |
+| Census PCA, urban agglomeration | `https://censusindia.gov.in/nada/index.php/catalog/45261/download/48987/PCA11-UA-0000.xlsx` | **reachable** — 2,031,740 B; `Data` sheet, 3,320 rows; columns `ST Code, DT Code, SubDT Code, Town Code, UA Code, UA Name, Level, Ward From, Ward To, No_HH, TOT_P, …` — `Level` 0 is the UA, 1 its town, 2 its ward. **The 393 cities, their populations and their member towns and districts all come from this one file.** |
+| Census basic population figures (tehsil level) | `https://censusindia.gov.in/nada/index.php/catalog/42559/download/46185/2011-IndiaStateDistSbDistTwn-0000.xlsx` | **reachable** — 16,044,425 B; 28,390 rows: 1 India + 35 states + 640 districts + **5,988 sub-districts**, each with `No_HH, TOT_P, TOT_M, TOT_F, …`. **This is the tehsil population the district crosswalk needs — no SHRUG required.** |
 | Census 2011 town/village directory | `https://github.com/yashveeeeeeer/india-geodata/releases/download/census/2011/PC11_TV_DIR.csv.7z` (3.09 MB) | **reachable**; `bsdtar` extracts it; 657,010 rows; columns `State Code, District Code, Sub District Code, Town-Village Code, Town-Village Name` |
-| SHRUG sub-district attributes (tehsil) | `.../releases/download/census/2011/shrug-subdistrict-pc11.geojsonl.7z` (29.3 MB) | **reachable** — licence **CC-BY-NC-SA 4.0** (non-commercial), so cite it and say so |
-| SHRUG district attributes | `.../shrug-district-pc11.geojsonl.7z` (11.3 MB) | reachable — same licence |
+| Census C-01, religious community | catalogue `11361`, file `DDW00C-01 MDDS.XLS` | catalogue located; the download was not checked |
 | District crosswalk tables | `https://raw.githubusercontent.com/yashveeeeeeer/india-geodata/main/data/census/historical/{New_districts_created_1951_to_2024,District_splits_and_carveouts_1951_to_2024,District_name_changes_1951_to_2021}.csv` | **reachable**, plain CSV, ~930–1000 rows each |
+| SHRUG sub-district attributes | `.../releases/download/census/2011/shrug-subdistrict-pc11.geojsonl.7z` (29.3 MB) | reachable, but licence **CC-BY-NC-SA 4.0** (non-commercial, share-alike) — **not needed**: the official basic-population-figures workbook above carries the tehsil populations |
 | MoSPI State Domestic Product | `https://mospi.gov.in/sites/default/files/press_releases_statements/Statewise_SDP.xls` | **reachable** — 210,432 bytes, `application/vnd.ms-excel` (BIFF) |
 | AISHE | `https://aishe.gov.in/` | reachable; the report file URL must be found and verified in Task 6 |
 | `www.iso.org` | the ISO OBP browser | 403 to plain requests — **not** a usable source |
-| `nada.nic.in`, `main.mohfw.gov.in` | | unreachable from this machine — do not make either the only route |
+| PLFS · NITI SDG Index · NFHS-5 · the Metropolitan Region table | — | **not yet located.** The Census MR table (29 metros, and the UA→MR assignment) is the one Census input still missing; without it the cities still appear, but without their metro grouping |
 
 **The rule this table exists to enforce:** every source has more than one candidate URL, the
 official one is always first and always the one named in the `SourceInfo`, and the manifest records
@@ -114,11 +115,12 @@ source of every demographic figure in the game.
 
 1. **The source.** `pipeline/sources/census_pca.py`, modelled on `pipeline/sources/india_districts.py`
    (which already reads a Census file and registers a `SourceInfo`). Candidate URLs, in order:
-   - `http://www.censusindia.gov.in/pca/DDW_PCA0000_2011_Indiastatedist.xlsx`
-   - `https://censusindia.gov.in/nada/index.php/catalog/6191/download/9268/DDW_PCA0000_2011_Indiastatedist.xlsx`
-   - `https://raw.githubusercontent.com/aumirza/census-dash/main/DDW_PCA0000_2011_Indiastatedist.xlsx` (fallback mirror)
+   - `https://censusindia.gov.in/nada/index.php/catalog/6191/download/9268/DDW_PCA0000_2011_Indiastatedist.xlsx` — **the official Census of India catalogue. The host has no `www.` prefix: `www.censusindia.gov.in` times out from the build machine while this one answers.**
+   - `https://raw.githubusercontent.com/aumirza/census-dash/main/DDW_PCA0000_2011_Indiastatedist.xlsx` — a fallback mirror, **verified byte-identical** to the official file (sha256 `7a8f70d4…`)
    Use `download_checked(..., skip_errors=True)` from `pipeline/sources/_resource_util.py` so one
    dead candidate does not fail the fetch, and record which URL was used in the interim's `_files`.
+   **The Almanac must name the Census of India as the publisher**, never the mirror, and say which
+   URL was actually used.
 
 2. **The reader.** The workbook is OOXML `.xlsx`. `pipeline/sources/_resource_util.py` already has a
    **stdlib OOXML reader** — use it rather than writing a new one. Read the district-level sheet
@@ -199,11 +201,12 @@ Pradesh and Rajasthan. The map's districts are the **2011** boundaries. The game
    - a 2011 district that was renamed is aliased, keeping its code.
    A district whose 2011 population cannot be assembled from tehsils is `null` — **not 0**.
 
-4. **The tehsil populations.** From the SHRUG sub-district attributes (`.geojsonl.7z`, verified
-   reachable) — these carry the Census 2011 population at tehsil level, which is what the sums
-   need. **SHRUG is CC-BY-NC-SA 4.0**: cite the licence in the `SourceInfo` and in the Almanac, and
-   note the non-commercial term. Where the official PCA sub-district workbook is reachable, prefer
-   it — it is a Government work with no licence restriction.
+4. **The tehsil populations.** From the Census's own **basic population figures** workbook,
+   `https://censusindia.gov.in/nada/index.php/catalog/42559/download/46185/2011-IndiaStateDistSbDistTwn-0000.xlsx`
+   (16.0 MB, verified reachable): 28,390 rows — 1 India + 35 states + 640 districts + **5,988
+   sub-districts**, each with `No_HH, TOT_P, TOT_M, TOT_F, …`. It is a **Government work**, so there
+   is no licence restriction and no non-commercial term to publish. Do **not** use SHRUG for this: it
+   is CC-BY-NC-SA 4.0 (non-commercial, share-alike), and the official file removes the reason to.
 
 5. **`districts.json`.** One row per district, in the same order as `world.json`'s `districts`:
    `code` (Census code), `name` (today's name), `state_code`, `area_km2`, `population`,
@@ -246,9 +249,20 @@ git add pipeline/sources/district_changes.py pipeline/build/districts.py data/in
 
 **What to do.**
 
-1. **The source.** The Census PCA UA table (`DDW_PCA0000_2011_IndiaUA.xlsx`) and the MR table.
-   Same candidate-and-skip discipline as Task 1, with the NADA catalogue id for the UA workbook
-   discovered at implementation time and recorded.
+1. **The source.** The Census PCA urban-agglomeration table,
+   `https://censusindia.gov.in/nada/index.php/catalog/45261/download/48987/PCA11-UA-0000.xlsx`
+   (2.0 MB, verified reachable): the `Data` sheet has 3,320 rows with
+   `ST Code, DT Code, SubDT Code, Town Code, UA Code, UA Name, Level, Ward From, Ward To, No_HH,
+   TOT_P, …`. `Level` 0 is the urban agglomeration, 1 its constituent town, 2 its ward. **The 393
+   cities are the `Level` 0 rows**, each with its UA code, UA name, population, and its member
+   towns and districts. Same candidate-and-skip discipline as Task 1, and the catalogue id is
+   recorded in `_files`.
+   **The Metropolitan Region table is a separate Census file and is not yet located.** The 29 MRs
+   and the UA→MR assignment must come from it; the UA workbook carries no MR column. If it cannot
+   be found, **the cities still ship and the metro grouping does not** — say so in the Almanac
+   rather than deriving metros from a guess. The MR id is **not** five digits: that was the US CBSA
+   id shape, and `pipeline/check.py:328` and `docs/DATA_CONTRACTS.md:115` must move together with
+   whatever the Census publishes.
 2. **393 cities.** One city per Urban Agglomeration, carrying `name`, `ua_code`, `population`,
    `states` (the abbrs it touches), `components` (its constituent towns) and `mr` (the
    Metropolitan Region code or `null`).
@@ -374,6 +388,9 @@ git add pipeline/sources/mospi_gsdp.py pipeline/build/states.py pipeline/sources
    total from the same MoSPI release), `unemployment` (with its own vintage), `yields` (the five
    Indian yields, per the spec's §8 table), and `industries` — **India's NIC-2008 divisions at the
    same level of detail as the US ACS list**, so the Employment panel keeps its depth.
+   **The five yields give exactly the seven top-bar cards the US build shows**, in the same order:
+   `statDefs(nation)` in `web/js/ui/yieldReport.js` returns population + one card per declared
+   yield + unemployment. Do not add or drop a yield without reading that function.
 3. **The five yields**, verbatim from the spec:
    - **Food** — cultivators + agricultural labourers (workers), district and state, from the PCA
      main-worker categories. Caveat: 2011.
@@ -388,6 +405,15 @@ git add pipeline/sources/mospi_gsdp.py pipeline/build/states.py pipeline/sources
      not attendance.
 4. **AISHE.** `https://aishe.gov.in/` is reachable; find the current report's data file, record its
    URL, and verify the institution count for a state you can cross-check.
+
+5. **The top bar's vintage line.** `web/js/ui/topbar.js:26` renders
+   `Turn <b>{nation.year}</b> · {nation.vintage}`. "Turn" is a game-year mechanic — the US build
+   advances its ACS year — and **India's census is a fixed year with nothing to advance to**, so the
+   word is wrong here. Put the honest wording in `nation.json` and in the one line of `topbar.js`
+   that prints it: the line must read like **"2011 census · Census of India"** — the data's vintage,
+   no turn. If `nation.year` is set at all, it is `2011` and it is the census year, never a turn.
+   Check the rendered line in a browser; an empty `<b></b>` between "Turn" and the vintage is the
+   failure this replaces.
 
 **Verify.**
 
@@ -414,15 +440,22 @@ git add pipeline/sources/plfs.py pipeline/build/nation.py tests/test_nation.py &
 
 1. **The lens set**, per the spec's §9 table. Each lens keeps the `usaciv` contract: a caveat
    string, a computed 2nd–98th percentile domain, and a `higher_is` direction.
-   `density` (people/km²) · `literacy` (%) · `sex_ratio` (females per 1,000 males) ·
+   `density` (people/km²) · **`per_capita` (₹ per person — NITI's district per-capita income,
+   the lens that replaces the US `income` lens, which the spec drops)** · `literacy` (%) ·
+   `sex_ratio` (females per 1,000 males) ·
    `urbanisation` (%) · `poverty` (NITI MPI, %) · `sdg_score` (NITI) · `health` (NFHS-5) ·
    `electricity` (%) · `unemployment` (PLFS, %) · `faith` (C-01, adherents per 100) ·
    `faith_tradition` (largest religious group) · `landcover` (WorldCover, not OSM) ·
    `disasters` (NDMA/SDMA declarations) · `broadband` (TRAI/BharatNet — **state level only**).
 2. **The dropped lenses, with the reason stated in the Almanac:** `degrees` (no Indian equivalent
    at the same granularity; `literacy` covers it), `veterants` (no Indian register), `amenities`
-   (no CDC PLACES equivalent; `poverty` and `health` replace it), `income` (ACS income; NITI
-   per-capita income replaces it at a different definition).
+   (no CDC PLACES equivalent; `poverty` and `health` replace it), `income` (ACS income — the lens
+   itself is dropped; NITI's district per-capita income replaces it as **`per_capita`**, with a
+   different definition, so the US lens's name and meaning are not carried over).
+   **The US build's lens row shows Population / Income / Degrees.** India's shows Terrain plus its
+   own lenses, and the quick row is "Terrain + the three most recent lenses"
+   (`web/js/ui/lenses.js`), so a first-time visitor sees Terrain only — the same as the US build.
+   `DEFAULT_RECENT` in that file must name lens ids that exist in this build.
 3. **Degradation is a NOTE, never a zero.** If NITI's district workbook is unreachable, the `sdg`
    and `poverty` lenses report a `NOTE` and carry no values — **the rest of the map is unaffected**.
    If the C-01 religion table is unreachable, the `faith` lenses are absent, not zero. `null` is

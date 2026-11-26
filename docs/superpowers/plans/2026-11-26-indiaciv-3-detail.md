@@ -70,7 +70,8 @@ the build machine is a source that must degrade to an absent layer, never a zero
 - Consumes: the per-layer OSM interims (`osm_vector_roads`, `osm_vector_railways`,
   `osm_vector_water_a`, `osm_vector_waterways`, `osm_vector_landuse_a`, `osm_vector_landuse_2`,
   `osm_vector_natural`, `osm_vector_places`, `osm_vector_pois`, `osm_vector_airports`).
-  Produces: the `_infrastructure` interim and `infrastructure.json`.
+  Produces: the `_infrastructure` interim, `infrastructure.json` **and `resources.json`** (see
+  step 7).
 
 **Why this task exists.** Plan 1 fetched the OSM extract and classified it, but **nothing draws
 it**. The roads, rail, water and landuse features are sitting in the interims waiting for a
@@ -102,6 +103,19 @@ builder to turn them into hex-attached features.
    `india_districts`, not from `census_boundaries`; fix the reference.
 6. **The silent-drop rule applies here too.** A layer that reads an interim that does not exist
    must **fail loudly or say so**, never quietly produce an empty layer.
+
+7. **`resources.json` — the Resources layer.** The US build has a `Resources` toggle (key `R`) that
+   draws resource medallions on the tiles, and an Almanac page for them. That layer reads
+   `resources.json`, whose contract `pipeline/check.py:574` requires: a `types` array and an `items`
+   array where each item carries `type, name, x, y, cell, value, detail, state, mr`. `main.js:64`
+   derives `showResources` from it and the Almanac's Resources page reads it, so **without this file
+   the toggle is dead and the page says so forever.**
+   Build it here, from the same OSM features: the power sites, the mines and quarries, the ports
+   and the airports become resource items — each with a `type`, a `name`, the hex it sits on
+   (`cell`, and `x`/`y` for the map position), a `value` where a published figure exists (a plant's
+   MW from GEM or the port's tonnage) and **`null` where none does** — never 0, which would read as
+   "a zero-megawatt plant" — plus a `detail` string, the `state` it belongs to and its `mr` where
+   it has one. `types` describes each type for the legend.
 
 **Verify.**
 
@@ -237,7 +251,8 @@ git add pipeline/sources/unesco_wh.py pipeline/sources/national_parks.py pipelin
 
 **Files:**
 - Modify: `indiaciv/web/js/render/art/improvements.js`, `indiaciv/web/js/render/art/terrain.js`
-- Modify: `indiaciv/web/js/ext/layers/index.js`
+- Modify: `indiaciv/web/js/ext/layers/index.js`, `indiaciv/web/js/ext/layers/layers.js`,
+  `indiaciv/web/js/ext/layers/model.js`
 
 **What to do.**
 
@@ -250,10 +265,26 @@ git add pipeline/sources/unesco_wh.py pipeline/sources/national_parks.py pipelin
    highway" and "major highway". The route widths and the hex-to-hex line drawing carry over; what
    changes is the **data source** (OSM's Indian roads instead of Natural Earth's US ones) and the
    new glyphs.
-3. **The projection and the grid** are unchanged: `web/js/hex.js` and `web/js/render/art/terrain.js`
-   stay in lockstep with `pipeline/core/hexgrid.py` and `pipeline/core/geo.py`. If this task needs
-   a change to either pair, both halves change in the same task, and
-   `tests/test_india_geometry.py` guards the pair.
+3. **The layers menu itself — `web/js/ext/layers/**` — is this task's.** It is the menu that
+   offers the map layers, and it is the one place in the browser that still describes the United
+   States:
+   - **Roads** and **Railroads** name *Natural Earth*, which Plan 1 retired and which yields no
+     features for India. The label must name OSM, which is where the roads come from.
+   - **Military** ("Military installations as forts, the largest ranges as restricted ground") has
+     no Indian equivalent — the spec drops the Military advisor for exactly this reason — and the
+     row is currently **on by default**. **Remove the row**, do not relabel it.
+   - **Trade routes** ("The 40 largest freight flows between states") is the US FAF5 count. There
+     is no public Indian freight OD matrix. **Remove the row.**
+   - **Wonders** ("Most-visited parks, top research universities and curated landmarks") describes
+     the US set. India's is UNESCO properties, national parks and ASI monuments.
+   The surviving rows are **Roads** (OSM national highways and expressways) · **Railroads** (OSM
+   main-line rail, metre gauge in a distinct glyph) · **Ports & airports** · **Power** ·
+   **Wonders**. The button's badge counts the **enabled** layers, so it must be recomputed from the
+   surviving list.
+   The extension must also stop advertising layers that have no data: mirror what
+   `web/js/ext/advisors/index.js` already does — return `false` from `install()` when the data
+   files are absent, with a readable reason — so a toggle never appears for a layer that cannot
+   draw. It must be able to show the Indian layers once their data lands, not just hide itself.
 4. **A layer that is absent draws nothing**, and the Almanac says the layer is absent — never an
    empty legend that reads as "no roads in India".
 5. **The tile furniture.** The relief art Plan 1 fixed for Ladakh must not regress: the Changthang
