@@ -2,7 +2,7 @@
 
 import unittest
 
-from pipeline.build.india_cover import COVER, classify_landuse, cover_at
+from pipeline.build.india_cover import COVER, FCLASS, classify_landuse, cover_at
 
 
 class TestClassifyLanduse(unittest.TestCase):
@@ -70,6 +70,17 @@ class TestCoverContract(unittest.TestCase):
                 11: "#e8eef2",
             },
         )
+
+    def test_every_mapped_fclass_is_named_in_its_rule(self):
+        # The rule text is published in the Almanac, so it must be a complete
+        # statement of the code: every fclass the module maps has to be named in
+        # the rule of the cover id it maps to, or the published mapping is not
+        # the mapping the code performs.
+        rules = {row[0]: row[4] for row in COVER}
+        unnamed = sorted(
+            fclass for fclass, cid in FCLASS.items() if f"'{fclass}'" not in rules[cid]
+        )
+        self.assertEqual(unnamed, [])
 
 
 class TestCoverAt(unittest.TestCase):
