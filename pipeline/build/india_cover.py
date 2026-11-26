@@ -1,9 +1,12 @@
-"""Land cover for the India map, from OpenStreetMap landuse polygons.
+"""Land cover for the India map, from ESA WorldCover or OSM landuse polygons.
 
 `usaciv` gets its cover from NLCD, a 30 m raster covering only the United States. India has
-no equivalent, so this module reads OSM landuse and natural polygons instead and
-maps them onto the SAME cover ids the renderer already knows, so the terrain art, the
-world.json contract and every lens keep working.
+no equivalent, so this module maps two sources onto the SAME cover ids the renderer
+already knows, so the terrain art, the world.json contract and every lens keep working.
+
+* **ESA WorldCover** (the primary source) is a global 10 m land-cover raster for 2021.
+  Its class codes map through `WORLDCOVER_CLASS` below.
+* **OpenStreetMap landuse polygons** (the fallback) map through `FCLASS` below.
 
 Building footprints are NOT classified: OSM gives them a dozen classes of their own
 (house, apartments, church, ...) and no cover id describes a building.
@@ -37,14 +40,37 @@ FCLASS = {
     "glacier": 11,
 }
 
+# ESA WorldCover's class codes -> the same cover ids. The WorldCover interim's grid
+# holds one of these codes per cell, and a builder reads it through this table.
+#
+# Water (80) has NO cover id: it is water rather than a land cover, so a cell that is
+# all water has no cover at all (cover 0) -- exactly as the OSM path treats water.
+WORLDCOVER_CLASS = {
+    10: 3,     # Trees             -> forest
+    20: 4,     # Shrubland         -> scrub
+    30: 5,     # Grassland         -> grassland
+    40: 7,     # Cropland          -> cropland
+    50: 9,     # Built-up          -> urban
+    60: 10,    # Barren            -> barren
+    70: 11,    # Snow and ice      -> ice
+    80: None,  # Water             -> no cover id: it is water
+    90: 8,     # Herbaceous wetland -> wetland
+    95: 8,     # Mangroves         -> wetland
+    100: 5,    # Moss and lichen   -> grassland
+}
+
 # (id, key, name, color, rule). The rule text reaches the Almanac, so it must name
 # EVERY fclass the module maps — an under-described rule publishes a mapping the
 # data does not follow. A class with no rows in today's extract is still named,
 # with an honest note that it does not occur, so the published mapping is a
 # complete statement of the code rather than a snapshot of one file.
 #
-# Which ids the 2026-11-26 extract can actually produce, counted over both the
-# landuse and the natural layers:
+# Two sources map onto these ids. ESA WorldCover (class 10 "Trees" and friends) is
+# the primary one: the map samples its 1 km class grid first. The OSM landuse and
+# natural polygons are the fallback, for the cells WorldCover leaves unmapped.
+#
+# Which ids the 2026-11-26 OSM extract can produce on its own, counted over both
+# the landuse and the natural layers:
 #   1 deciduous  - 0 rows: OSM landuse carries no species split
 #   2 evergreen  - 0 rows: same
 #   3 forest     - 42,701 landuse 'forest' + 30,281 natural 'tree' ('wood' has 0 rows)
@@ -57,17 +83,17 @@ FCLASS = {
 #   10 barren    - 3,920 'quarry' + 743 'beach'
 #   11 ice       - 2,735 'glacier'
 COVER = [
-    (1, "forest_deciduous", "Deciduous forest", "#4f7a35", "not produced in Stage 1: OSM landuse carries no species split"),
-    (2, "forest_evergreen", "Conifer forest", "#2f5a3a", "not produced in Stage 1: OSM landuse carries no species split"),
-    (3, "forest_mixed", "Forest", "#43703f", "OSM landuse 'forest'; natural 'tree' and 'wood'. 'wood' has 0 rows in the extract. Keyed forest_mixed to match the contract; OSM cannot split species"),
-    (4, "scrub", "Scrub & desert", "#c9b07a", "OSM landuse 'scrub', 'heath', 'tundra' and 'desert'"),
-    (5, "grassland", "Grassland", "#a9b35a", "OSM landuse 'park', 'grass', 'recreation_ground', 'meadow', 'allotments' and 'village_green'"),
-    (6, "pasture", "Pasture", "#8fb04e", "OSM landuse 'pasture'. Not produced in Stage 1: no 'pasture' polygon in the extract"),
-    (7, "cropland", "Cropland", "#c2b84e", "OSM landuse 'farmland', 'orchard', 'farmyard', 'vineyard' and 'greenhouse_horticulture'"),
-    (8, "wetland", "Wetland", "#4f8a6e", "OSM landuse 'wetland' and 'marsh'. Not produced in Stage 1: neither appears in the extract"),
-    (9, "urban", "Urban", "#8a8378", "OSM landuse 'residential', 'industrial', 'commercial', 'military' and 'retail'"),
-    (10, "barren", "Barren", "#bfae95", "OSM landuse 'quarry', 'landfill', 'brownfield' and 'construction'; natural 'beach', 'sand' and 'bare_rock'"),
-    (11, "ice", "Ice & snow", "#e8eef2", "OSM natural 'glacier'"),
+    (1, "forest_deciduous", "Deciduous forest", "#4f7a35", "not produced: neither ESA WorldCover nor OSM landuse carries a species split"),
+    (2, "forest_evergreen", "Conifer forest", "#2f5a3a", "not produced: neither ESA WorldCover nor OSM landuse carries a species split"),
+    (3, "forest_mixed", "Forest", "#43703f", "ESA WorldCover class 10 (Trees); OSM landuse 'forest', natural 'tree' and 'wood' where WorldCover has no class. 'wood' has 0 rows in the extract. Keyed forest_mixed to match the contract; neither source can split species"),
+    (4, "scrub", "Scrub & desert", "#c9b07a", "ESA WorldCover class 20 (Shrubland); OSM landuse 'scrub', 'heath', 'tundra' and 'desert'"),
+    (5, "grassland", "Grassland", "#a9b35a", "ESA WorldCover class 30 (Grassland) and class 100 (Moss and lichen); OSM landuse 'park', 'grass', 'recreation_ground', 'meadow', 'allotments' and 'village_green'"),
+    (6, "pasture", "Pasture", "#8fb04e", "OSM landuse 'pasture'. Not produced: neither ESA WorldCover nor the OSM extract has a pasture class"),
+    (7, "cropland", "Cropland", "#c2b84e", "ESA WorldCover class 40 (Cropland); OSM landuse 'farmland', 'orchard', 'farmyard', 'vineyard' and 'greenhouse_horticulture'"),
+    (8, "wetland", "Wetland", "#4f8a6e", "ESA WorldCover class 90 (Herbaceous wetland) and class 95 (Mangroves); OSM landuse 'wetland' and 'marsh' where WorldCover has no class. Neither appears in the OSM extract"),
+    (9, "urban", "Urban", "#8a8378", "ESA WorldCover class 50 (Built-up); OSM landuse 'residential', 'industrial', 'commercial', 'military' and 'retail'"),
+    (10, "barren", "Barren", "#bfae95", "ESA WorldCover class 60 (Barren); OSM landuse 'quarry', 'landfill', 'brownfield' and 'construction'; natural 'beach', 'sand' and 'bare_rock'"),
+    (11, "ice", "Ice & snow", "#e8eef2", "ESA WorldCover class 70 (Snow and ice); OSM natural 'glacier'"),
 ]
 
 # Cover id -> the pct key it contributes to, matching world.json's pct keys.

@@ -14,15 +14,16 @@ from pathlib import Path
 from ..core.geo import MapProjection, Shape, ShapeIndex
 from ..core.hexgrid import SQRT3, HexGrid
 from ..core.store import load_interim, save_interim, write_web
+from ..sources.worldcover import decode_grid
 from . import india_cover
 
 REQUIRES = ["india_boundaries", "india_districts", "natural_earth", "etopo",
-            "osm_vector_landuse", "osm_vector_natural"]
+            "osm_vector_landuse", "osm_vector_natural", "worldcover"]
 PRODUCES = ["_world", "world.json"]
 
 HEX_RADIUS_KM = 25.0
 MARGIN_KM = 200.0
-COVER_STEP_KM = 4.0  # OSM landuse polygons are coarse; a 4 km lattice is enough
+COVER_STEP_KM = 4.0  # one sample every 4 km inside each hex: enough for both sources
 
 # Cell owner codes (besides state index >= 0)
 WATER, FOREIGN = -1, -2
@@ -64,12 +65,15 @@ RELIEF_NOTE = (
 )
 
 COVER_NOTE = (
-    "From OpenStreetMap landuse and natural polygons (Geofabrik's India extract, 2026), sampled on a 4 km lattice "
-    "inside each Indian hex (about 100 points). The largest group wins; urban wins outright at 30% or more of the "
-    "points. Shares are of the points that fall on a land-use polygon, rounded to whole percent. OSM landuse is "
-    "crowd-sourced and uneven: forest is mapped over large parts of the country, while farmland appears as small "
-    "field boundaries, so a hex can read as forest where it is really farmland; scrub, pasture and wetland are "
-    "patchy and often absent. Foreign hexes (Pakistan, Nepal, China, ...) carry no cover."
+    "From ESA WorldCover 10 m land cover for 2021 (v200), sampled on a 4 km lattice inside each "
+    "Indian hex (about 100 points). The largest group wins; urban wins outright at 30% or more of the "
+    "points. Shares are of the points that fall on a land cover, rounded to whole percent. Where "
+    "WorldCover has no class (open water, or a cell it leaves unmapped) the OpenStreetMap landuse "
+    "and natural polygons (Geofabrik's India extract, 2026) are the fallback. That fallback is "
+    "crowd-sourced and uneven: forest is mapped over large parts of the country, while farmland "
+    "appears as small field boundaries, so a hex can read as forest where it is really farmland; "
+    "scrub, pasture and wetland are patchy and often absent. Foreign hexes (Pakistan, Nepal, "
+    "China, ...) carry no cover."
 )
 
 
@@ -250,6 +254,32 @@ class _CoverIndex:
     def locate(self, x: float, y: float) -> int:
         k = self.index.locate(x, y)
         return self.covers[k] if k >= 0 and self.covers[k] else 0
+
+
+class _WorldCoverIndex:
+    """Point lookup from map km to a cover id, over the ESA WorldCover class grid.
+
+    The grid is the world's 1 km class raster over lon 68-98, lat 6-38, north-up:
+    row 0 is the northernmost row. A cell has no cover id when ESA calls it water
+    (class 80) or leaves it unmapped (class 0) — the OSM land use is then used
+    instead, so a hex the raster does not cover still gets a cover.
+    """
+
+    def __init__(self, data: dict, proj):
+        self.raw = decode_grid(data["grid"])
+        self.cols = data["cols"]
+        self.rows = data["rows"]
+        self.step = data["step"]
+        self.lon0, self.lat0, self.lon1, self.lat1 = data["bbox"]
+        self.proj = proj
+
+    def locate(self, x: float, y: float) -> int:
+        lon, lat = self.proj.inverse(x, y)
+        col = int((lon - self.lon0) / self.step)
+        row = int((self.lat1 - lat) / self.step)
+        if not (0 <= row < self.rows and 0 <= col < self.cols):
+            return 0
+        return india_cover.WORLDCOVER_CLASS.get(self.raw[row * self.cols + col]) or 0
 
 
 def build() -> None:
@@ -520,12 +550,13 @@ def build() -> None:
                 water[i] = COAST if near_land or elev[i] > COAST_DEPTH_M else OCEAN
     print(f"    {no_elev} hexes without elevation samples; {valley_floor} valley-floor hexes eased one relief class")
 
-    # --- land cover from OSM landuse ----------------------------------------------------------------
+    # --- land cover: ESA WorldCover first, OSM landuse where it has nothing ----------------------
     shapes = [(p, r) for p, g in osm["features"] if (r := _rings_of(g))]
     shapes += [(p, r) for p, g in osm_nat["features"] if (r := _rings_of(g))]
     del osm, osm_nat
     cover_idx = _CoverIndex(shapes, proj)
     del shapes
+    wc_idx = _WorldCoverIndex(load_interim("worldcover"), proj)
     lattice = hex_lattice(HEX_RADIUS_KM, COVER_STEP_KM)
     cover = [0] * grid.size
     pct = {k: [0] * grid.size for k in PCT_KEYS}
@@ -535,7 +566,7 @@ def build() -> None:
         cx, cy = grid.center(*grid.col_row(i))
         samples = []
         for ox, oy in lattice:
-            cid = cover_idx.locate(cx + ox, cy + oy)
+            cid = wc_idx.locate(cx + ox, cy + oy) or cover_idx.locate(cx + ox, cy + oy)
             if cid:
                 samples.append(((cx + ox, cy + oy), cid))
         cid, counts = india_cover.cover_at(samples)
@@ -573,7 +604,7 @@ def build() -> None:
                 rivers.append({"name": name, "rank": rank, "pts": [round(v, 1) for p in pts for v in p]})
     print(f"    {len(rivers)} rivers drawn")
 
-    cover_table = [{"id": 0, "key": "none", "name": "None", "rule": "Water, foreign land, or land with no OSM land-use polygon."}] + [
+    cover_table = [{"id": 0, "key": "none", "name": "None", "rule": "Water, foreign land, or land with neither an ESA WorldCover class nor an OSM land-use polygon."}] + [
         {"id": cid, "key": key, "name": name, "color": color, "rule": rule}
         for cid, key, name, color, rule in india_cover.COVER
     ]
@@ -641,9 +672,17 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
     for i, d in enumerate(district):
         if d >= 0 and owner[i] >= 0:
             seen[d] = seen.get(d, 0) + 1
+    covered = [i for i, c in enumerate(world["cover"]) if c]
+    mix = ""
+    if covered:
+        mix = ", ".join(
+            f"{k} {sum(world['pct'][k][i] for i in covered) / len(covered):.0f}%"
+            for k in world["pct"] if sum(world["pct"][k][i] for i in covered)
+        )
     return [
         ("PASS", f"world.json: {len(world['states'])} states, {len(world['districts'])} districts, "
                  f"{sum(1 for o in owner if o >= 0)} Indian land hexes"),
         ("NOTE", f"world.json: {len(seen)} districts own at least one hex "
                  f"(of {len(world['districts'])}); mean {hex_km2:.0f} km² per hex"),
+        ("NOTE", f"world.json: land cover over the {len(covered)} hexes that have one — {mix}"),
     ]
