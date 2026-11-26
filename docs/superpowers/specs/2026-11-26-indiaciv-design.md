@@ -23,7 +23,8 @@ than substituting a weaker proxy silently.
 - Not a fork that breaks upstream. `usaciv` stays untouched and independently runnable.
 - Not a data warehouse. Only what the map renders is collected.
 - No paid, login-walled, or API-key data sources. Every source in §7 is open.
-- No new Python dependencies. The pipeline stays standard-library-only (see §15.4).
+- One dependency, `rasterio`, for the ESA WorldCover land cover (§7.1). Everything else is
+  standard-library-only (see §15.4).
 
 ## 3. Deliverable shape
 
@@ -409,7 +410,8 @@ and the district area check.
 
 ### 15.4 Dependency policy
 
-The pipeline stays standard-library-only in Stage 1. That is achievable because:
+The pipeline is standard-library-only apart from `rasterio`, which the ESA WorldCover land
+cover needs. That is achievable because:
 
 - `pipeline/sources/_resource_util.py` already contains a **stdlib OOXML (XLSX) reader**, which reads
   Census, MoSPI, CEA, AISHE and NITI workbooks with no dependency.
@@ -417,7 +419,7 @@ The pipeline stays standard-library-only in Stage 1. That is achievable because:
   follows the same pattern.
 - ETOPO arrives as CSV from ERDDAP; OSM arrives as shapefiles; geoBoundaries arrives as GeoJSON.
 
-`rasterio` enters only in Stage 2, for ESA WorldCover, and only in the one source module that needs it.
+`rasterio` is used in exactly one source module — the WorldCover reader — and nowhere else.
 
 ## 16. Known gaps — how each is presented in the product
 

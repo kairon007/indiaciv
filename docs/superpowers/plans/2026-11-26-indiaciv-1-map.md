@@ -12,7 +12,8 @@
 
 ## Global Constraints
 
-- **No new Python dependencies.** The pipeline is standard-library-only. `pyproject.toml` keeps `dependencies = []`. `rasterio` arrives in Plan 4, never here.
+- **One dependency: `rasterio`,** for the ESA WorldCover land cover (Task 14). Everything else is
+  standard-library-only; `pyproject.toml` grows exactly one entry.
 - **`usaciv` at `/Users/amitkairon/Downloads/usaciv` is never modified.** It stays a working, independently runnable US build. `indiaciv` lives at `/Users/amitkairon/Downloads/indiaciv`.
 - **`null` never means `0`.** Missing data stays missing, everywhere, in every file.
 - **Hex geometry is mirrored in two places.** `pipeline/core/hexgrid.py` and `web/js/hex.js` must stay in lockstep. Any change to one requires the same change to the other in the same task.
@@ -2146,6 +2147,134 @@ They are inert for India, but they should not stay as silent US assumptions.
 
 ```bash
 git add pipeline/build/world.py docs/DATA_CONTRACTS.md web/js/render/art/terrain.js && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(build): the world builder for india"
+```
+
+---
+
+### Task 14: Source — ESA WorldCover 10 m land cover
+
+**Files:**
+- Create: `indiaciv/pipeline/sources/worldcover.py`
+- Modify: `indiaciv/pyproject.toml` (add `rasterio`), `indiaciv/pipeline/build/india_cover.py`
+- Test: `indiaciv/tests/test_worldcover.py`
+
+**Interfaces:**
+- Consumes: nothing (it is a source).
+- Produces: interim `worldcover` — a **1 km class grid** over India, plus the metadata a builder needs to sample it:
+
+```jsonc
+{
+  "bbox": [68.0, 6.0, 98.0, 38.0],   // lon0, lat0, lon1, lat1, degrees
+  "step": 0.01,                        // degrees per cell
+  "cols": 3000, "rows": 3200,
+  "classes": [10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 100],
+  "grid": "<base64 of a zlib-compressed byte array, row 0 first, length cols*rows>",
+  "vintage": "ESA WorldCover 10 m, 2021 v200",
+  "note": "Class 80 is water and has no cover id; 0 means unmapped."
+}
+```
+
+**Why the grid, not the raster.** The raw 10 m tiles are 7.5 GB. The map only needs a class
+for each ~1 km cell, so the source downsamples once, at fetch time, into a 9.6 MB byte grid
+(a few hundred KB compressed) that any builder can sample in milliseconds.
+
+- [ ] **Step 1: Add the dependency**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv add rasterio
+```
+
+`pyproject.toml` should then read `dependencies = ["rasterio"]` and `uv.lock` will have
+grown. This is the **only** dependency the project has; keep it that way.
+
+- [ ] **Step 2: Write the source**
+
+`pipeline/sources/worldcover.py` is a `Source` like any other:
+
+- **`fetch()`** downloads the tiles. ESA publishes the 2021 v200 product as 3°x3° COG tiles
+  named `ESA_WorldCover_10m_2021_v200_N{lat_band:02d}E{lon_band:03d}_Map.tif`, where the
+  bands are `floor(lat/3)` and `floor(lon/3)`, from
+  `https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/`.
+
+  India's map window — lon 68→98, lat 6→38 — needs 121 band pairs. **19 of them are pure
+  ocean and are not published**, so they return **404**. That is expected: use the existing
+  `download_checked(..., skip_errors=True)` helper from `pipeline/sources/_resource_util.py`,
+  which already handles a missing file without failing the fetch. The other **102** tiles
+  exist and total **7.5 GB**.
+
+  The download runs at about **4.35 MB/s**, so expect roughly **29 minutes**. Say so in the
+  output — this is a long fetch, not a hang.
+
+- **`process()`** opens each downloaded tile with `rasterio` and downsamples its `Map` band
+  (band 1) into the global grid. Use `rasterio.warp.reproject` with
+  `Resampling.nearest` into the tile's 300x300 window of the global grid — GDAL then reads
+  only the source windows it needs, instead of decompressing 1.1 GB per tile.
+
+  The grid is **0.01° per cell** (about 1.1 km) over lon 68→98, lat 6→38, so 3000 x 3200 =
+  9,600,000 cells. Store it as a `bytes` of one class per cell, zlib-compressed and
+  base64-encoded into the interim.
+
+- [ ] **Step 3: Map the classes to the map's cover ids**
+
+ESA WorldCover's classes, and the cover id each becomes:
+
+| WorldCover class | name | cover id |
+|---|---|---|
+| 10 | Trees | 3 (forest) |
+| 20 | Shrubland | 4 (scrub) |
+| 30 | Grassland | 5 (grassland) |
+| 40 | Cropland | 7 (cropland) |
+| 50 | Built-up | 9 (urban) |
+| 60 | Barren | 10 (barren) |
+| 70 | Snow & ice | 11 (ice) |
+| 80 | Water | **none** — it is water, not a cover |
+| 90 | Herbaceous wetland | 8 (wetland) |
+| 95 | Mangroves | 8 (wetland) |
+| 100 | Moss & lichen | 5 (grassland) |
+
+Put this table in `pipeline/build/india_cover.py` as `WORLDCOVER_CLASS`, beside the existing
+OSM `FCLASS` table — **do not delete the OSM table**: it stays as the fallback, and its 23
+tests stay green.
+
+- [ ] **Step 4: Verify**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m pipeline fetch worldcover      # ~29 minutes
+uv run python -m pipeline process worldcover
+uv run python -c "
+import json
+d = json.load(open('data/interim/worldcover.json'))['data']
+print('grid', d['cols'], 'x', d['rows'], 'over', d['bbox'], 'step', d['step'])
+"
+```
+
+Then check the class mix over India and print it — it is the whole point of this task:
+
+```bash
+uv run python -c "
+import base64, json, zlib
+from collections import Counter
+d = json.load(open('data/interim/worldcover.json'))['data']
+g = zlib.decompress(base64.b64decode(d['grid']))
+c = Counter(g)
+NAMES = {10:'Trees',20:'Shrubland',30:'Grassland',40:'Cropland',50:'Built-up',60:'Barren',
+         70:'Snow & ice',80:'Water',90:'Herbaceous wetland',95:'Mangroves',100:'Moss & lichen'}
+for k, n in c.most_common():
+    print(f'   {k:>4} {NAMES.get(k,"?"):<20} {n:>10,}  {100*n/len(g):5.1f}%')
+"
+```
+
+**The expected result, and the reason for this task:** cropland should be around **40%** and
+trees around **20%**. That is what India looks like. The OSM land-use layer it replaces
+mapped farmland at only 0.3% of the country's area, which made the map read as half forest.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add pipeline/sources/worldcover.py pipeline/build/india_cover.py pyproject.toml uv.lock tests/test_worldcover.py
+git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(sources): esa worldcover 10m land cover for india"
 ```
 
 ---
