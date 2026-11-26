@@ -297,7 +297,15 @@ different from the US one, and that is intended:
 | 2 | Add a task (or extend Plan 3 Task 1) to build `resources.json` for India, so the `Resources` toggle and the Almanac's Resources page work | Plan 3 |
 | 3 | Assign `web/js/ext/layers/**` to a task and rewrite the rows to India's set — remove Military and Trade routes, fix the Roads/Railroads source and the Wonders description | Plan 3 Task 5 |
 | 4 | Decide what the top bar's "Turn … · …" line says for a fixed 2011 census, and put `year` (or its removal) into `nation.json` | Plan 2 Task 6 |
-| 5 | ~~Resolve the UA workbook~~ — **done.** The official source works without `www.`; the district and UA workbooks are downloaded, hashed and parsed. **Still to do:** locate the sub-district PCA and the Metropolitan Region table, or decide the fallback for each (and its licence) | Plan 2 Tasks 2 and 3 |
+| 5 | ~~Resolve the UA workbook~~ — **done.** The official source works without `www.`; the district, urban-agglomeration **and basic-population-figures** workbooks are downloaded, hashed and parsed, so the cities *and* the crosswalk's tehsil sums both come from the Census's own files. **Still to do:** locate the Metropolitan Region table, or accept that the cities ship without their metro grouping | Plan 2 Task 3 |
 
-Gaps 1–4 are small and mechanical. Gap 5 is the only one that can stop a card from ever appearing,
-and it is the reason the source-availability audit is running.
+Gaps 1–4 are small and mechanical. Gap 5 was the only one that could stop a card from ever
+appearing, and it is now closed: the district, urban-aglomeration and basic-population-figures
+workbooks are all reachable from the Census's own domain and all parse with the project's stdlib
+reader. Only the Metropolitan Region table remains unlocated, and its absence costs the metro
+grouping, not the cities.
+
+**Status: all five amendments were applied on 2026-11-27** (commit `0411557`) — the `per_capita`
+lens in spec §9 and Plan 2 Task 7, `resources.json` in Plan 3 Task 1, the layers menu in Plan 3
+Task 5, and the top bar's vintage line in Plan 2 Task 6. Plan 1's own final-review findings are
+being fixed in a separate wave.
