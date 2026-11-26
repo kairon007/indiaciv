@@ -22,6 +22,8 @@
 - **Downloads go through `Source.download()`** so the provenance manifest (URL, sha256, size, date) is recorded. Never use `urllib` directly in a source.
 - **Interim files are written with `save_interim()`** and read with `load_interim()`; web files with `write_web()`.
 - **A builder declares `REQUIRES` and `PRODUCES`** and may define `check(web_dir) -> list[(level, message)]` with level in `PASS`/`NOTE`/`WARN`/`FAIL`. It never edits `pipeline/check.py`.
+- **Stage only the files you changed — never `git add -A`.** Other workers' in-flight work shares this
+  working tree, and a blanket `git add -A` sweeps it into your commit. Name the paths explicitly.
 - **Commit after every task**, using a conventional-commit message: `feat(scope): …`, `fix(scope): …`,
   `chore(scope): …`, `refactor(scope): …`, `docs(scope): …` or `test(scope): …`. The scope in
   parentheses is optional, but the type prefix is not.
@@ -430,7 +432,7 @@ rename. If the count drops, a test module failed to import: check that
 - [ ] **Step 7: Commit**
 
 ```bash
-git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "refactor: rename county to district, cbsa to metropolitan region"
+git add -u && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "refactor: rename county to district, cbsa to metropolitan region"
 ```
 
 - [ ] **Step 8: Repair what the mechanical rules could not reach**
@@ -648,7 +650,7 @@ Add a guard so the two copies cannot drift again. Add this method to
 - [ ] **Step 6: Commit**
 
 ```bash
-git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(geo): project the map with an India Albers"
+git add pipeline/core/geo.py tests/test_india_geometry.py web/js/render/art/terrain.js && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(geo): project the map with an India Albers"
 ```
 
 ---
@@ -995,7 +997,7 @@ Expected: all 4 tests PASS. If `test_reads_multipolygon_split_into_two` fails, t
 - [ ] **Step 5: Commit**
 
 ```bash
-git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(core): stdlib shapefile and dbf reader"
+git add pipeline/core/shapefile.py tests/test_shapefile.py && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(core): stdlib shapefile and dbf reader"
 ```
 
 ---
@@ -1165,7 +1167,7 @@ Expected: `36 states`. Every entry has a non-empty `abbr` and at least one ring.
 ```bash
 cd /Users/amitkairon/Downloads/indiaciv
 git rm -q pipeline/sources/census_boundaries.py
-git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(sources): india states and union territories from geoBoundaries"
+git add pipeline/sources/india_boundaries.py pipeline/sources/census_boundaries.py && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(sources): india states and union territories from geoBoundaries"
 ```
 
 ---
@@ -1298,7 +1300,7 @@ Expected: `640 districts`, each with a code, a name and at least one ring. If th
 - [ ] **Step 4: Commit**
 
 ```bash
-git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(sources): census 2011 district boundaries for india"
+git add pipeline/sources/india_districts.py && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(sources): census 2011 district boundaries for india"
 ```
 
 ---
@@ -1368,7 +1370,7 @@ Expected: lat range ≈ 7–37, lon range ≈ 66–97, and the Delhi sample has 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(sources): point etopo and natural earth at india"
+git add pipeline/sources/etopo.py pipeline/sources/natural_earth.py && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(sources): point etopo and natural earth at india"
 ```
 
 ---
@@ -2031,7 +2033,7 @@ They are inert for India, but they should not stay as silent US assumptions.
 - [ ] **Step 7: Commit**
 
 ```bash
-git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(build): the world builder for india"
+git add pipeline/build/world.py docs/DATA_CONTRACTS.md web/js/render/art/terrain.js && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(build): the world builder for india"
 ```
 
 ---
@@ -2215,7 +2217,7 @@ file; (3) the browser console error text.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(web): india copy in the browser shell"
+git add web/ && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(web): india copy in the browser shell"
 ```
 
 ---
