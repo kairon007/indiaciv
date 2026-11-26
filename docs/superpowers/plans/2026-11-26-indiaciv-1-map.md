@@ -2318,6 +2318,75 @@ git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(sour
 
 ---
 
+### Task 15: Make the app boot without Plan 2's data
+
+**Files:**
+- Modify: `indiaciv/web/js/main.js`, `indiaciv/web/js/world.js`, and any other file the browser
+  actually needs to tolerate a missing `cities.json` / `nation.json`.
+
+**Interfaces:**
+- Consumes: `web/data/world.json` (present), `web/data/cities.json` and `web/data/nation.json`
+  (absent in Plan 1).
+- Produces: an app that **opens and shows the map of India**, with no console errors, before
+  Plan 2 builds the cities and the national figures.
+
+**Why this task exists.** `web/js/main.js:53-55` loads the seven data files like this:
+
+```javascript
+  const [world, cities, nation, lenses, sources, resources, statesData] = await Promise.all([
+    loadJSON("world"), loadJSON("cities"), loadJSON("nation"),
+    loadJSON("lenses", true), loadJSON("sources", true), loadJSON("resources", true), loadJSON("states", true),
+  ]);
+```
+
+`loadJSON(name, optional = false)` returns `null` when `optional` is true and **throws** otherwise.
+`world` is required and present. **`cities` and `nation` are required but Plan 1 never builds
+them**, so the app dies at boot with *"Could not load the map data (data/cities.json: HTTP 404)"*.
+That was found by the Task 13 reviewer, which drove a real browser against a scratch copy with
+stub files.
+
+The map itself does not need either file: `prepareWorld(world, cities, extras)` uses `cities`
+in exactly one place — `for (const c of cities) ...` at `web/js/world.js:98` — so it needs
+`cities || []`.
+
+**What to do.**
+
+1. Make `cities` and `nation` **optional** loads, exactly like `lenses`, `sources`, `resources`
+   and `states` already are.
+2. Guard every place the app dereferences them, so that a null is handled rather than crashing.
+   Find them by searching `web/js/` for `state.cities`, `state.nation`, `data.nation` and `cities`
+   — and by **actually running the app**, because a static read will not find every path.
+3. Where the UI would show the national figures or a city list, show nothing rather than a
+   placeholder full of zeroes. **A missing figure must read as missing, not as 0** — that is the
+   project's "null never means 0" rule, and it applies to the browser as much as to the data.
+
+**Verify in a real browser.** The chrome-devtools MCP server is available in this environment.
+Serve the site and confirm:
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m pipeline serve --port 8765 &
+sleep 3
+curl -s -o /dev/null -w "index.html http=%{http_code}\n" http://127.0.0.1:8765/
+```
+
+- the page loads and the map of India is visible,
+- the browser console has **no errors**,
+- clicking a land hex opens its district panel and does not throw,
+- the top bar shows no national figures but no crash and no zeroes.
+
+**Do not** stub `cities.json` or `nation.json` with fake data. Plan 2 builds them for real; a
+stub would be a lie in the data directory.
+
+- [ ] **Step 2: Commit**
+
+```bash
+git add web/js/main.js web/js/world.js
+git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(web): boot the map before the city and national data land"
+```
+
+---
+
 ### Task 12: Point the check gate at India
 
 **Files:**
