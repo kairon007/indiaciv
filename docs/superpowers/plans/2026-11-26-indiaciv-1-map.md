@@ -1709,13 +1709,15 @@ FCLASS = {
 
 # (id, key, name, color, rule). The rule text reaches the Almanac, so it must name
 # EVERY fclass the module maps — an under-described rule publishes a mapping the
-# data does not follow.
+# data does not follow. A class with no rows in today's extract is still named,
+# with an honest note that it does not occur, so the published mapping is a
+# complete statement of the code rather than a snapshot of one file.
 #
 # Which ids the 2026-11-26 extract can actually produce, counted over both the
 # landuse and the natural layers:
 #   1 deciduous  - 0 rows: OSM landuse carries no species split
 #   2 evergreen  - 0 rows: same
-#   3 forest     - 42,701 landuse 'forest' + 30,281 natural 'tree'
+#   3 forest     - 42,701 landuse 'forest' + 30,281 natural 'tree' ('wood' has 0 rows)
 #   4 scrub      - 8,611 'scrub' + 196 'heath'
 #   5 grassland  - 20,945 'park' + 5,262 'grass' + 4,496 'recreation_ground' + 1,095 'meadow' + 111 'allotments'
 #   6 pasture    - 0 rows: no 'pasture' polygon in the extract
@@ -1728,13 +1730,13 @@ COVER = [
     (1, "forest_deciduous", "Deciduous forest", "#4f7a35", "not produced in Stage 1: OSM landuse carries no species split"),
     (2, "forest_evergreen", "Conifer forest", "#2f5a3a", "not produced in Stage 1: OSM landuse carries no species split"),
     (3, "forest_mixed", "Forest", "#43703f", "OSM landuse 'forest' and natural 'tree'. Keyed forest_mixed to match the contract; OSM cannot split species"),
-    (4, "scrub", "Scrub & desert", "#c9b07a", "OSM landuse 'scrub' and 'heath'"),
-    (5, "grassland", "Grassland", "#a9b35a", "OSM landuse 'park', 'grass', 'recreation_ground', 'meadow' and 'allotments'"),
-    (6, "pasture", "Pasture", "#8fb04e", "not produced in Stage 1: no 'pasture' polygon in the extract"),
-    (7, "cropland", "Cropland", "#c2b84e", "OSM landuse 'farmland', 'orchard', 'farmyard' and 'vineyard'"),
-    (8, "wetland", "Wetland", "#4f8a6e", "not produced in Stage 1: no 'wetland' or 'marsh' polygon in the extract"),
+    (4, "scrub", "Scrub & desert", "#c9b07a", "OSM landuse 'scrub', 'heath', 'tundra' and 'desert'"),
+    (5, "grassland", "Grassland", "#a9b35a", "OSM landuse 'park', 'grass', 'recreation_ground', 'meadow', 'allotments' and 'village_green'"),
+    (6, "pasture", "Pasture", "#8fb04e", "OSM landuse 'pasture'. Not produced in Stage 1: no 'pasture' polygon in the extract"),
+    (7, "cropland", "Cropland", "#c2b84e", "OSM landuse 'farmland', 'orchard', 'farmyard', 'vineyard' and 'greenhouse_horticulture'"),
+    (8, "wetland", "Wetland", "#4f8a6e", "OSM landuse 'wetland' and 'marsh'. Not produced in Stage 1: neither appears in the extract"),
     (9, "urban", "Urban", "#8a8378", "OSM landuse 'residential', 'industrial', 'commercial', 'military' and 'retail'"),
-    (10, "barren", "Barren", "#bfae95", "OSM landuse 'quarry'; natural 'beach'"),
+    (10, "barren", "Barren", "#bfae95", "OSM landuse 'quarry', 'landfill', 'brownfield' and 'construction'; natural 'beach' and 'sand'"),
     (11, "ice", "Ice & snow", "#e8eef2", "OSM natural 'glacier'"),
 ]
 
@@ -1797,7 +1799,7 @@ cd /Users/amitkairon/Downloads/indiaciv
 uv run python -m unittest tests.test_india_cover -v
 ```
 
-Expected: all 14 tests PASS. The classification is keyed on `fclass` (the OSM value), so a
+Expected: all 22 tests PASS. The classification is keyed on `fclass` (the OSM value), so a
 failed assertion means the value is spelled differently in the data — print the extract's
 distinct `fclass` values and correct the table.
 
