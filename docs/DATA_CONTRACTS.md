@@ -84,8 +84,9 @@ stated for India.
   Nagar Haveli and Daman and Diu 2020**); `null` for the other 32 units, whose present form the publisher's layer
   does not date — the geoBoundaries ADM1 layer reports 2011 for the whole country — so no single year applies.
 * **`districts`**: the Census 2011 district code (`0101`), its name and the Census state code (`01`). `district_code`
-  repeats `code` under the key `districts.json` rows use. `since`, `area_km2` and `population` are `null` until the
-  population data lands; `null` always means "no data".
+  repeats `code` under the key `districts.json` rows use. The map's own rows carry no population, area or `since` —
+  those live in `districts.json`, which holds **today's** districts and resolves the map's 2011 codes through its
+  crosswalk; `null` always means "no data".
 * **`district`**: the majority district of the hex's 7 sample points, and it lies in the hex's own state where the
   samples allow it. The far-north Ladakh and Jammu & Kashmir area the 2011 census could not enumerate belongs to no
   district; those hexes stay Indian land and borrow the district of their nearest mapped neighbour in the same state.
@@ -324,38 +325,56 @@ additive: oil and gas items each carry their whole play's area, so summing them 
 
 ## districts.json
 
-One row per district on the map (India's 640 Census-2011 districts, world.json `districts` order), **column-oriented**:
+One row per **current** Indian district — 767 of them — **column-oriented**. `world.json` remains on the 640 Census-2011
+polygons, so its district codes resolve through this file's required top-level `crosswalk.reverse` mapping rather than by
+row position.
 
 ```jsonc
 {
-  "vintage": "ACS 2024 5-year",
-  "fields": [{"key": "population", "label": "Population", "format": "int", "unit": "people", "higher_is": "neutral",
-              "source": "acs_5yr", "description": "..."}],    // one entry per column, in column order
-  "columns": ["district_code", "name", "state", "population", "land_km2", "density", "income", "home_value", "poverty",
-              "median_age", "foreign_born", "bachelors", "broadband", "commute", "homeownership", "uninsured",
-              "forest", "crop", "pasture", "developed", "mr", "cell"],
-  "rows": [["01001", "Autauga District", "AL", 59285, 1539.6, 38.5, 69841, 197900, 0.11, 39.1, ...,  "33860"]]
+  "vintage": "2011 census; current district geography through 2024",
+  "fields": [{"key": "population", "label": "Population", "format": "int", "unit": "people", "higher_is": "neutral", "source": "census_pca_sub", "description": "..."}],
+  "columns": ["district_code", "name", "state", "state_code", "area_km2", "land_km2", "population", "population_2011", "density", "since", "crosswalk", "mr"],
+  "rows": [["0101", "Kupwara", "JK", "01", 2379.4, 2379.4, 870354, 870354, 365.8, null, null, null]],
+  "crosswalk": {"rows": [{"current_code": "0101", "current_name": "Kupwara", "state_code": "01", "sources_2011": ["0101"], "tehsils": [["01", "001", "0001"]], "rule": null, "source": "Local Government Directory 2024 sub-districts (CC0); Census of India, basic population figures 2011"}],
+                "reverse": {"0101": ["0101"]},
+                "unplaced_tehsils": [], "merged_tehsils": [], "shared_tehsils": []}
 }
 ```
 
-`rows[i][j]` is column `columns[j]` of district i; `fields` describes each column (`fields[j].key == columns[j]`).
-`format` is one of the lens formats plus `text` (geoid, name, state, mr) and `km2`; as in lenses, `pct` values are
-**0..1 fractions**. District metrics are computed exactly as the matching lenses (lens id `age` → `median_age`, `home` →
-`home_value`). `density` = ACS population ÷ Gazetteer land area (people / km²). Land shares (`forest`, `crop`,
-`pasture`, `developed`, same groupings as world.json `pct`) are the mean of the hex shares over the district's sample
-points (`_world.county_samples`: a hex counts once per sample of the district in it), `null` for small districts that no
-sample hits. `mr` is the cities.json id of the metro/micro area the district belongs to (OMB delineation), or `null`
-(not in a MR, or in one too small for ACS 1-year data and so not in cities.json). `cell` (format `int`) is a
-representative US land cell: the one nearest the district's Gazetteer centre point, in its own state where possible, so a
-district smaller than a hex can still be ringed and framed. `null` always means no data.
+`rows[i][j]` is column `columns[j]`; `fields[j].key == columns[j]`.
 
-**Faith, wellbeing, disaster and veteran columns** (`pipeline/build/districts.py` `community_fields`; `fields` describe
-each, same null rules), after `cell`, in this order: `faith` (float, adherents per 100 residents, 1 decimal; null for CT), `faith_tradition` (text: a `faith_tradition`
-category id), `amenities` (float index, 1 decimal), `mhlth` (pct, PLACES age-adjusted frequent mental distress),
-`loneliness` (pct, PLACES; null in about 845 districts of states PLACES 2025 left out), `disasters` (int, DR declarations
-since 2000-01-01, 0 = none), `veterans` (int, `B21001_002`), `veterans_pct` (pct of civilians 18+), `armed_forces` (int,
-ACS `B23025_006`), `armed_forces_pct` (pct of population 16+). A column whose source interim is missing is all null.
-Categorical district columns are `text` (the category id), not `category`.
+**Codes.** `district_code` is four digits. A district that continues a 2011 district keeps that district's Census-2011 map
+code, so the map's own codes keep resolving; a district created after 2011 takes the next free number in its state's
+namespace. The four states reorganised after 2011 — 36 Telangana, 37 Andhra Pradesh, 38 Ladakh, 39 Dadra & Nagar Haveli and
+Daman & Diu — number their districts from scratch in their own namespace, so no current code can ever be read as a
+different district's 2011 code. `state_code` is the **post-reorganisation** Census state code (the Local Government
+Directory's own); the 2011 tables number Andhra Pradesh 28 and undivided Jammu & Kashmir 01, and the joins are on the
+national district and sub-district codes, which do not change.
+
+**Population.** `population` is the **2011 census** population of the tehsils today's district contains: the sum of the
+Census's own 2011 sub-district populations, taken from the Local Government Directory's current membership. `null` when it
+cannot be assembled — never `0`. `population_2011` is the published 2011 population of the district's single 2011 source
+district, and `null` when it has no single source (a district carved out of several). `density = population / area_km2`, or
+null. `since` is the year the unit took its present form, from the DataMeet historical tables, and `null` where they do not
+say so. `crosswalk` is the rule used to reconcile the district to the 2011 map — `null` for an unchanged 2011 district,
+`"renamed from …"`, or `"created after 2011 from 2011 district …"` — and `mr` remains null until the metropolitan-region build.
+
+**Area.** `area_km2` is computed from the Census 2011 district boundary polygons with a spherical-area formula, **not**
+taken from a District Census Handbook. Where a 2011 district was split, its polygon's area is apportioned between today's
+districts in proportion to their mapped area, so the areas of today's districts still add up to the areas of the 640 map
+polygons. `land_km2` deliberately repeats that same number for the inherited table gate; it is not a second area
+measurement.
+
+**The crosswalk.** `crosswalk.rows` holds one row per current district: its code and name, the 2011 map codes it inherits
+(`sources_2011`), the 2011 tehsils it contains (`tehsils`, as `[state, district, sub-district]` code triples), the rule
+used, and the source. `crosswalk.reverse` maps every 2011 map district to the current districts that hold it; 138 of the
+640 2011 districts were split and have more than one successor. `crosswalk.unplaced_tehsils`, `merged_tehsils` and
+`shared_tehsils` are the reconciliation's own exceptions, published so the Almanac can print them: a tehsil that no current
+district names, one that had to be merged into the district that kept its 2011 code, and one that today's districts share.
+
+The gate validates normal row shape, formats, numeric ranges and city ids as before. Its former US-only requirement that
+rows equal `world.json` in the same order is replaced by the India rule: every 2011 district referenced by `world.json` has a
+reverse-crosswalk target in `districts.json`, and every reverse source is a real 2011 map district.
 
 ## Optional map-layer files
 

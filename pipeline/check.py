@@ -716,9 +716,22 @@ def check_districts(r: Report, doc, ctx: dict | None, city_ids: set | None) -> N
     if errs:
         r.fail(f"districts.json: {dict(errs)}")
     if ctx and ctx["districts"]:
-        want = [c.get("district_code") for c in ctx["districts"] if isinstance(c, dict)]
-        if [row[cols.index("district_code")] for row in rows] != want:
-            r.fail("districts.json: rows must be world.json districts, in the same order")
+        # India keeps the map on Census-2011 polygons but publishes current districts.  Each
+        # 2011 map code must therefore resolve through the published reverse crosswalk, rather
+        # than requiring an obsolete one-to-one row in world.json order.
+        world_codes = {c.get("district_code") for c in ctx["districts"] if isinstance(c, dict)}
+        current_codes = {row[cols.index("district_code")] for row in rows}
+        crosswalk = doc.get("crosswalk")
+        reverse = crosswalk.get("reverse") if isinstance(crosswalk, dict) else None
+        if not isinstance(reverse, dict):
+            r.fail("districts.json: India requires crosswalk.reverse for 2011 map districts")
+        else:
+            unknown_sources = set(reverse) - world_codes
+            unresolved = [code for code in world_codes if not reverse.get(code) or any(target not in current_codes for target in reverse[code])]
+            if unknown_sources:
+                r.fail(f"districts.json: crosswalk has non-2011 source districts {_sample(sorted(unknown_sources))}")
+            if unresolved:
+                r.fail(f"districts.json: 2011 map districts do not resolve through crosswalk {_sample(sorted(unresolved))}")
     if r.count("FAIL") == fails_before:
         r.ok(f"districts.json: {len(rows)} districts × {len(cols)} columns ({doc['vintage']})")
 

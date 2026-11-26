@@ -83,7 +83,12 @@ def dataset():
                                     ("land_km2", "km2"), ("density", "float"), ("poverty", "pct"), ("mr", "text")]]
     districts = {"vintage": "Census 2011", "fields": district_fields, "columns": [f["key"] for f in district_fields],
                  "rows": [["0101", "A District", "UP", 1000, 100.0, 10.0, 0.12, "10000"],
-                          ["0103", "B District", "UP", 2000, 50.0, 40.0, None, None]]}
+                          ["0103", "B District", "UP", 2000, 50.0, 40.0, None, None]],
+                 # India: the map is cut on the 2011 polygons, the table on today's
+                 # districts, so every 2011 map district resolves through the crosswalk.
+                 "crosswalk": {"rows": [{"current_code": "0101", "sources_2011": ["0101"], "rule": None},
+                                        {"current_code": "0103", "sources_2011": ["0103"], "rule": None}],
+                               "reverse": {"0101": ["0101"], "0103": ["0103"]}}}
     interim = {
         "_world": {"data": {"districts": ["0101", "0103"], "district_samples": [[0] * 7, [0] * 7, [], [1] * 7, [1] * 7, []]}},
     }
@@ -223,7 +228,10 @@ class CheckTest(unittest.TestCase):
             "district row too short": lambda w: w["districts.json"]["rows"][0].pop(),
             "district pct as percent": lambda w: w["districts.json"]["rows"][0].__setitem__(6, 12.0),
             "district unknown mr": lambda w: w["districts.json"]["rows"][1].__setitem__(7, "99999"),
-            "district order": lambda w: w["districts.json"]["rows"].reverse(),
+            "district crosswalk missing": lambda w: w["districts.json"].pop("crosswalk"),
+            "district crosswalk without a 2011 district": lambda w: w["districts.json"]["crosswalk"]["reverse"].pop("0103"),
+            "district crosswalk with a foreign source": lambda w: w["districts.json"]["crosswalk"]["reverse"].update({"9999": ["0101"]}),
+            "district crosswalk to an unknown district": lambda w: w["districts.json"]["crosswalk"]["reverse"].update({"0101": ["9999"]}),
             "district bad format": lambda w: w["districts.json"]["fields"][3].__setitem__("format", "weird"),
         }
         for label, mutate in cases.items():
