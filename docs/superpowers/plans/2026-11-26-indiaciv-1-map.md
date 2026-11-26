@@ -21,7 +21,9 @@
 - **Downloads go through `Source.download()`** so the provenance manifest (URL, sha256, size, date) is recorded. Never use `urllib` directly in a source.
 - **Interim files are written with `save_interim()`** and read with `load_interim()`; web files with `write_web()`.
 - **A builder declares `REQUIRES` and `PRODUCES`** and may define `check(web_dir) -> list[(level, message)]` with level in `PASS`/`NOTE`/`WARN`/`FAIL`. It never edits `pipeline/check.py`.
-- **Commit after every task**, with the message format `feat(scope): …` / `fix(scope): …`.
+- **Commit after every task**, using a conventional-commit message: `feat(scope): …`, `fix(scope): …`,
+  `chore(scope): …`, `refactor(scope): …`, `docs(scope): …` or `test(scope): …`. The scope in
+  parentheses is optional, but the type prefix is not.
 
 ## Roadmap — the three plans of Stage 1
 
@@ -322,13 +324,60 @@ renamed pipeline/build/counties.py -> pipeline/build/districts.py
 renamed 7 files, rewrote 74 files
 ```
 
-(The `web/data` lines appear only if the US data files were copied in. Task 1 leaves
-`web/data` empty, so in a fresh fork the five non-`web/data` lines are what you get.)
+**`web/data/` is empty in `indiaciv`** — Task 1 deliberately did not copy the US build
+output across — so only the five non-`web/data` lines appear:
+
+```
+renamed tests/test_districts.py -> tests/test_city_sectors.py
+renamed web/js/ext/cityView/districts.js -> web/js/ext/cityView/city_sectors.js
+renamed pipeline/build/districts.py -> pipeline/build/city_sectors.py
+renamed tests/test_county_lenses.py -> tests/test_district_lenses.py
+renamed pipeline/build/counties.py -> pipeline/build/districts.py
+renamed 5 files, rewrote 74 files
+```
 
 The script refuses to run unless `ROOT` really is the project root — it checks for
 `pyproject.toml`, `pipeline`, `web` and `tests` — because it rewrites files in place.
 
-- [ ] **Step 3: Check that each module writes the file it claims**
+- [ ] **Step 3: Fix the two leftovers Task 1 left behind**
+
+The Task 1 review found two things the plan did not cover, which belong here because
+they are the same kind of rename-and-cleanup work:
+
+**a. The packaging command still writes the US project's filenames.**
+`indiaciv/pipeline/package.py` builds `usaciv.zip` and `usaciv-source.zip`, but the new
+`.gitignore` ignores `indiaciv.zip`. Rename the outputs:
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+grep -n "usaciv" pipeline/package.py
+```
+
+Replace every `usaciv.zip` with `indiaciv.zip` and every `usaciv-source.zip` with
+`indiaciv-source.zip`, including the names in the module docstring and in the printed
+output. Then check nothing else in the tree still names the old project:
+
+```bash
+grep -rn "usaciv" pipeline/ web/ --include=*.py --include=*.js --include=*.html | head
+```
+
+Expected: no hits. (`docs/`, `README.md` and `.idea/` still say "usaciv" and are Task 13's
+business.)
+
+**b. A 124 KB JetBrains IDE cache is tracked.** `.idea/caches/` was swept into the root
+commit by `git add -A`, and it churns on every IDE run. Untrack it:
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+printf '/caches/\n' >> .idea/.gitignore
+git rm -r --cached -q .idea/caches
+git add -A
+git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "chore: untrack the IDE cache"
+```
+
+Expected: `.idea/caches/` is gone from `git ls-files` and the directory still exists on disk.
+
+- [ ] **Step 4: Check that each module writes the file it claims**
 
 The two-pass rename exists because `districts.py` and `counties.py` both want to be called
 `districts.py`. Confirm the result:
@@ -343,7 +392,7 @@ Expected: `districts.py` produces and writes `districts.json`; `city_sectors.py`
 and writes `city_sectors.json`. If either is swapped, the map's district table and the City
 View's sector table would be written over each other.
 
-- [ ] **Step 4: Check that no US vocabulary survives**
+- [ ] **Step 5: Check that no US vocabulary survives**
 
 ```bash
 cd /Users/amitkairon/Downloads/indiaciv
@@ -356,7 +405,7 @@ Expected: **no output**. The rename also turns the data keys `"fips"` → `"code
 View, for one), and renaming a parameter to `code` there would shadow it with an inner
 loop variable and silently break every lookup.
 
-- [ ] **Step 5: Run the test suite**
+- [ ] **Step 6: Run the test suite**
 
 ```bash
 cd /Users/amitkairon/Downloads/indiaciv
@@ -371,7 +420,7 @@ rename. If the count drops, a test module failed to import: check that
 > inside `usaciv` and keep the output. The rename must not change the test count or the
 > pass/fail set.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
 git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "refactor: rename county to district, cbsa to metropolitan region"
@@ -2018,6 +2067,19 @@ the 36 states/UTs from geoBoundaries, the Census 2011 districts, ETOPO1, Natural
 OSM extract, each with publisher and licence, plus a short "What is and is not real" section
 saying that the demographic data arrives in Plan 2.
 
+Also replace every remaining reference to the US project **anywhere in the README**, not just
+in the opening: the live URL (`karpathy.ai/usaciv`), the `usaciv-source.zip` download link,
+the packaging instructions that name `usaciv.zip`, and the deploy instructions that tell the
+reader which address to change. The README must not tell anyone to publish this as the US
+project. Check with:
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+grep -n "usaciv\|United States\|karpathy" README.md
+```
+
+Expected: no hits.
+
 - [ ] **Step 2: Run the full Plan 1 gate**
 
 ```bash
@@ -2055,7 +2117,8 @@ git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q
 git log --oneline
 ```
 
-Expected: twelve commits, one per task, in order.
+Expected: thirteen commits — one per task, plus the extra "chore: untrack the IDE cache"
+commit Task 2 makes.
 
 ---
 
