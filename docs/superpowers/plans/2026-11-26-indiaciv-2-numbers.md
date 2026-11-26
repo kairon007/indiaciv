@@ -282,7 +282,8 @@ git add pipeline/sources/district_changes.py pipeline/build/districts.py data/in
    rather than deriving metros from a guess. The MR id is **not** five digits: that was the US CBSA
    id shape, and `pipeline/check.py:328` and `docs/DATA_CONTRACTS.md:115` must move together with
    whatever the Census publishes.
-2. **393 cities.** One city per Urban Agglomeration, carrying `name`, `ua_code`, `population`,
+2. **One city per UA the Census publishes** (298 as published, unless the A-04 series carries
+   more). Each carries `name`, `ua_code`, the `state` it belongs to, `population`,
    `states` (the abbrs it touches), `components` (its constituent towns) and `mr` (the
    Metropolitan Region code or `null`).
 3. **The metros — hand-built, because no publisher's table exists.** There is **no reachable
