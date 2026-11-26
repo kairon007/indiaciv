@@ -3,7 +3,12 @@
 The country layer holds India's neighbours — Pakistan, China, Nepal, Bhutan, Bangladesh, Myanmar,
 Sri Lanka and the smaller ones in the window — drawn as fogged foreign land. India itself is not in
 the layer: its outline comes from the state boundaries, so where the two publishers draw the border
-differently no strip of India is left drawn as foreign land.
+differently no strip of India is left drawn as foreign land. The Siachen Glacier, which India
+administers, is excluded with it.
+
+The 1:10m roads and railroads below (NaturalEarthRoads) are not retargeted for India yet: their
+filter still selects US features only, so they are inert in this window. Plan 3 replaces them with
+the OSM extract.
 """
 
 from ..core.geo import bbox_intersects, geojson_lines, geojson_rings, load_geojson
@@ -22,9 +27,11 @@ class NaturalEarth(Source):
         publisher="Natural Earth",
         homepage="https://www.naturalearthdata.com/",
         license="Public domain",
-        description="Neighbouring countries (Pakistan, China, Nepal, Bhutan, Bangladesh, Myanmar, Sri Lanka and the "
-        f"Maldives; shown fogged), large lakes and major rivers. India itself is not in this layer: its outline "
-        f"comes from the state boundaries. Files are pinned to the natural-earth-vector release {TAG}.",
+        description="Neighbouring countries (Pakistan, China, Nepal, Bhutan, Bangladesh, Myanmar, Sri Lanka, and in "
+        f"the north-west Afghanistan, Tajikistan, Uzbekistan, Turkmenistan and Thailand; shown fogged), large lakes and "
+        f"major rivers. India itself is not in this layer — its outline comes from the state boundaries — and the "
+        f"Siachen Glacier, which India administers, is excluded with it. Files are pinned to the natural-earth-vector "
+        f"release {TAG}.",
         used_for=["Foreign land (India's neighbours)", "Lakes", "Rivers"],
     )
 
@@ -41,13 +48,12 @@ class NaturalEarth(Source):
         return load_geojson(self.raw_dir / self._path(name))
 
     def process(self):
-        # Every country with land in the window except India itself (Pakistan, China, Nepal, Bhutan,
-        # Bangladesh, Myanmar, Sri Lanka, the smaller ones and the Central Asian corner in the
-        # north-west), keeping only its rings there, so foreign coasts inside the map are land rather
+        # Every country with land in the window except the ones India administers (IND, and the Siachen
+        # Glacier KAS), keeping only its rings there, so foreign coasts inside the map are land rather
         # than sea.
         countries = []
         for f in self._features("ne_50m_admin_0_countries"):
-            if f["properties"].get("ADM0_A3") in ("IND", "USA"):
+            if f["properties"].get("ADM0_A3") in ("IND", "KAS", "USA"):
                 continue
             rings = [r for r in geojson_rings(f["geometry"]) if bbox_intersects(r, BBOX)]
             if rings:
@@ -77,7 +83,12 @@ class NaturalEarth(Source):
 
 class NaturalEarthRoads(Source):
     """Natural Earth 1:10m roads and railroads (tile improvements). A separate source from the 1:50m set so the
-    map's land and water (which the `world` builder reads) do not depend on these two ~45 MB files."""
+    map's land and water (which the `world` builder reads) do not depend on these two ~45 MB files.
+
+    Not retargeted for India yet: the road filter still selects US features only, so the source yields no road
+    features in the India window and no builder consumes its interim. Plan 3 replaces the roads and rail with the
+    OSM extract; until then this source is inert.
+    """
 
     info = SourceInfo(
         id="natural_earth_roads",
@@ -85,11 +96,11 @@ class NaturalEarthRoads(Source):
         publisher="Natural Earth",
         homepage="https://www.naturalearthdata.com/",
         license="Public domain",
-        description="Interstates, US highways and major state roads, and main railroads, as 1:10m line work. "
-        "Shown as map art (roads and rail between hex centres), not as statistics: the road alignment dates from "
-        "Natural Earth's older releases, carries no traffic or owner data, and the rail layer holds about half of the "
-        f"real US rail network. Files are pinned to the natural-earth-vector release {TAG}.",
-        used_for=["Interstates and major highways on the map", "Railroads on the map"],
+        description="Not retargeted for India yet: the road filter still selects US features only, so this source "
+        "yields no road features in the India window and nothing reads its interim (the rail layer carries no "
+        "country field, so its lines in the window do come through). Plan 3 replaces the roads and rail with the "
+        f"OSM extract, so this source is inert until then. Files are pinned to the natural-earth-vector release {TAG}.",
+        used_for=["Nothing yet: no road features in the India window (Plan 3 brings the roads from the OSM extract)"],
     )
 
     FILES = ["ne_10m_roads", "ne_10m_railroads"]
@@ -123,7 +134,8 @@ class NaturalEarthRoads(Source):
             })
         for f in load_geojson(self.raw_dir / self._path("ne_10m_railroads")):
             p = f["properties"]
-            # No country field: the bbox keeps Canadian and Mexican lines too; the builder clips to US land.
+            # No country field: the bbox keeps every rail line in the window (India's network and its
+            # neighbours'), unlike the roads above, which are filtered to the US.
             lines = [ln for ln in geojson_lines(f["geometry"]) if bbox_intersects(ln, BBOX)]
             if lines:
                 rail.append({"scalerank": p.get("scalerank"), "category": p.get("category"),
