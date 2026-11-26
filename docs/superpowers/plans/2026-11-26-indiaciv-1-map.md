@@ -2014,8 +2014,8 @@ print('width', w['width'], 'height', w['height'], 'margin', w['margin'])
 ```
 
 Then set `SHIPPED_PROJ` in `web/js/render/art/terrain.js` to the matching
-`{ min_x, max_y, margin, grid: [radius, cols, rows] }`, and un-guard the use site so the
-fallback is used again:
+`{ min_x, max_y, margin, grid: [radius, cols, rows] }`. The use site's `sp &&` guard **stays**
+— it is harmless once the object is back, and it keeps a null fallback from throwing:
 
 ```javascript
 const SHIPPED_PROJ = { min_x: <min_x>, max_y: <max_y>, margin: <margin>, grid: [<radius>, <cols>, <rows>] };
@@ -2024,8 +2024,9 @@ const p = raw.projection
   || (sp && raw.margin === sp.margin && g.R === sp.grid[0] && g.cols === sp.grid[1] && g.rows === sp.grid[2] ? sp : null);
 ```
 
-(The `sp &&` guard is harmless once the object is back; leave it, so a null fallback cannot
-throw.)
+Also revisit the US-specific bounds in that file while you are there: `terrain.js:434` tests
+`t.lon[i] < -98` (a US meridian) and `:420,:428` test US regions (Colorado Plateau, Great Basin).
+They are inert for India, but they should not stay as silent US assumptions.
 
 - [ ] **Step 7: Commit**
 
