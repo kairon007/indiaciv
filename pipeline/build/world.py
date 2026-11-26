@@ -33,6 +33,10 @@ WATER, FOREIGN = -1, -2
 
 PCT_KEYS = ["forest", "crop", "pasture", "grass", "shrub", "wetland", "developed"]
 
+# Cover id by key, from the cover table. Barren and ice are cover classes with no pct key, so the
+# land-cover shares leave them out; the note that reports the mix says how much of the map they are.
+COVER_ID = {key: cid for cid, key, _name, _color, _rule in india_cover.COVER}
+
 # --- tables (written to world.json so the frontend and Almanac read one definition) ---------
 
 LAND, OCEAN, COAST, LAKE = range(4)
@@ -684,6 +688,12 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
             f"{k} {sum(world['pct'][k][i] for i in covered) / len(covered):.0f}%"
             for k in world["pct"] if sum(world["pct"][k][i] for i in covered)
         )
+        # Barren and ice carry no pct group, so the shares above leave them out and never add up to
+        # 100 %. Say how much of the map they are instead of leaving the remainder unexplained.
+        barren = sum(1 for i in covered if world["cover"][i] == COVER_ID["barren"])
+        ice = sum(1 for i in covered if world["cover"][i] == COVER_ID["ice"])
+        mix += (f"; {barren + ice} of those hexes are barren ({barren}) or ice ({ice}): those two "
+                f"classes carry no pct group, so the shares leave them out")
     return [
         ("PASS", f"world.json: {len(world['states'])} states, {len(world['districts'])} districts, "
                  f"{sum(1 for o in owner if o >= 0)} Indian land hexes"),

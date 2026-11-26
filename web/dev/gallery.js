@@ -476,9 +476,9 @@ function sceneLayerData(w) {
     return a < b ? [a, b, cls, name] : [b, a, cls, name];
   });
   const roads = [
-    ...links(walk(at(11, 5), Array(18).fill(0)), 0, "I-1"),
-    ...links(walk(at(11, 8), [5, 5, 4, 5, 5, 4, 5]), 0, "I-2"),
-    ...links(walk(at(14, 6), [0, 0, 5, 0, 0, 0, 1, 0, 0, 0, 0, 5, 0, 0]), 1, "US 9"),
+    ...links(walk(at(11, 5), Array(18).fill(0)), 0, "NH-1"),
+    ...links(walk(at(11, 8), [5, 5, 4, 5, 5, 4, 5]), 0, "NH-2"),
+    ...links(walk(at(14, 6), [0, 0, 5, 0, 0, 0, 1, 0, 0, 0, 0, 5, 0, 0]), 1, "SH 9"),
   ];
   const rail = [
     ...links(walk(at(9, 5), [0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 5, 5, 0, 0]), 0),
@@ -537,7 +537,7 @@ function sceneLayerData(w) {
 function renderLayers() {
   const sec = section("layers", "Map layers",
     "The static map layers (<code>ext/layers/layers.js</code> over <code>render/art/improvements.js</code> and " +
-    "<code>render/art/sites.js</code>) on the synthetic landscape with made-up data: an Interstate (I-1, I-2), a major " +
+    "<code>render/art/sites.js</code>) on the synthetic landscape with made-up data: a national highway (NH-1, NH-2), a major " +
     "highway (dirt track, from R 18px), rail (main and secondary; beside the road where they share links), ports, " +
     "airports, forts by component, a restricted range (red hatching), a park with protected land, the three wonder " +
     "kinds with plaques (from R 30px) and four trade arcs (truck, pipeline, water, rail). Roads, rail and hubs start at R 10px.");

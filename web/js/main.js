@@ -35,7 +35,11 @@ async function loadJSON(name, optional = false) {
 
 // Optional data files (docs/DATA_CONTRACTS.md). Small map-layer files are fetched right after the first frame; the
 // others only when something asks for them (app.loadData(name)). A missing file (404) loads as null.
-const EAGER_DATA = ["infrastructure", "military", "wonders", "trade"];
+// military.json is not among them: the Military advisor and the military layer are gone for good in this port
+// (there is no public Indian equivalent of the US installation file), so the file is never built and asking for
+// it could only ever 404. The map-layers extension loads the other three itself and declines to install
+// without them.
+const EAGER_DATA = ["infrastructure", "wonders", "trade"];
 const DATA_NAME = /^[a-z0-9_-]+$/;
 
 // render/snapshot.js draws a whole view into any canvas; optional, with a local fallback.
