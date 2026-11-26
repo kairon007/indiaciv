@@ -203,7 +203,10 @@ def read_shapefile(shp_path: Path, dbf_path: Path) -> Iterator[tuple[dict, dict]
         if len(body) < 4:
             continue
         stype = struct.unpack_from("<I", body, 0)[0]
-        geom = _geometry(stype, body)
+        try:
+            geom = _geometry(stype, body)
+        except struct.error:
+            geom = None  # a truncated record: skip it, but keep reading the file
         if geom is None:
             continue
         yield props, geom

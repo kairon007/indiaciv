@@ -196,6 +196,16 @@ class TestShapefile(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         self.assertEqual([props.get("NAME") for props, _ in rows], ["first", "third"])
 
+    def test_a_truncated_record_does_not_abort_the_file(self):
+        with TemporaryDirectory() as d:
+            d = Path(d)
+            ring = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 0.0)]
+            _write_shp(d / "t.shp", [(5, [ring]), (5, [ring])])
+            blob = (d / "t.shp").read_bytes()
+            (d / "t.shp").write_bytes(blob[:len(blob) - 60])   # the last record is cut short
+            rows = list(read_shapefile(d / "t.shp", d / "t.dbf"))
+        self.assertEqual(len(rows), 1)
+
     def test_stops_at_the_file_length_the_header_declares(self):
         with TemporaryDirectory() as d:
             d = Path(d)
