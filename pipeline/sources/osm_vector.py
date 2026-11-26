@@ -26,6 +26,13 @@ draws neither and both of them are most of the file:
 Airports and airfields are not a layer of their own in the free set: they live in the
 ``transport`` layer (``fclass`` = ``airport`` or ``airfield``), which Plan 3 filters down
 to the airports when it draws the runway tiles.
+
+**One interim per layer.** ``process()`` writes each layer as its own interim --
+``osm_vector_roads``, ``osm_vector_landuse`` and so on, each holding the layer's
+``(properties, geometry)`` tuples under ``data.features`` -- and returns a small index
+that the CLI writes as ``osm_vector.json``. The layers are written one at a time and
+released before the next is read, so the process never holds more than one of them, and a
+builder that needs two of the nine reads two small files instead of the whole extract.
 """
 
 from __future__ import annotations
@@ -38,9 +45,11 @@ from pathlib import Path
 
 from ..core.shapefile import read_shapefile
 from ..core.source import Source, SourceInfo
+from ..core.store import save_interim
 
 URL = "https://download.geofabrik.de/asia/india/india-latest-free.shp.zip"
 ZIP = "india-latest-free.shp.zip"
+VINTAGE = "Geofabrik OSM extract for India (January 2021 snapshot)"
 
 # The layer stems inside the zip. The "_a" layers hold areas, the "_free_1" ones points
 # (natural, places, pois, transport) or lines (roads, railways, waterways).
@@ -219,23 +228,45 @@ class OsmVector(Source):
 
             return list(read_shapefile(out_shp, out_dbf)), n_records
 
+    def _process_layer(self, zf: zipfile.ZipFile, key: str, stem: str) -> tuple[str, int]:
+        """Read one layer, write its own interim, and return (interim name, feature count).
+
+        The layer is written out and released before the next one is read, so only one
+        layer is ever in memory at a time.
+        """
+        if key == "roads":
+            rows, scanned = self._read_selected(zf, stem, ROAD_KEEP)
+            print(f"    {key}: {len(rows)} features (of {scanned}; the minor street network is dropped)")
+        else:
+            rows = self._read(zf, stem)
+            print(f"    {key}: {len(rows)} features")
+        name = f"{self.id}_{key}"
+        save_interim(name, {"features": rows}, vintage=VINTAGE)
+        return name, len(rows)
+
     def process(self):
         path = self.raw_dir / ZIP
-        data: dict = {}
+        layers: list[str] = []
+        counts: dict[str, int] = {}
         with zipfile.ZipFile(path) as zf:
             for key, stem in LAYERS.items():
                 if key in SKIP_LAYERS:
                     print(f"    {key}: skipped ({stem} is not read at all)")
                     continue
-                if key == "roads":
-                    rows, scanned = self._read_selected(zf, stem, ROAD_KEEP)
-                    print(f"    {key}: {len(rows)} features (of {scanned}; the minor street network is dropped)")
-                else:
-                    rows = self._read(zf, stem)
-                    print(f"    {key}: {len(rows)} features")
-                data[key] = rows
+                name, count = self._process_layer(zf, key, stem)
+                layers.append(name)
+                counts[key] = count
+        # The CLI writes this dict as osm_vector.json: an index, not the data itself.
+        # Each layer lives in its own interim, so a builder that needs two of the nine
+        # reads two small files instead of the whole extract.
         return {
-            "vintage": "Geofabrik OSM extract for India (January 2021 snapshot)",
+            "vintage": VINTAGE,
+            "layers": layers,
+            "counts": counts,
+            "skipped": sorted(SKIP_LAYERS),
+            "note": "Each layer is written as its own interim, named osm_vector_<layer>, so a "
+                    "builder reads only the layers it needs; its data is under 'features'. "
+                    "This file is the index: the layer names, their feature counts, and the "
+                    "layers the archive carries that are deliberately not read.",
             "_files": [ZIP],
-            **data,
         }
