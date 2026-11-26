@@ -4,7 +4,7 @@ from ..core.source import Source, SourceInfo
 # Pinned to a release tag so the content (and sha256) cannot change under the same URL.
 TAG = "v5.1.2"
 BASE = f"https://raw.githubusercontent.com/nvkelso/natural-earth-vector/{TAG}/geojson"
-BBOX = (-132.0, 20.0, -60.0, 56.0)  # lon/lat window around the lower 48 and the map margin
+BBOX = (66.0, 6.0, 98.0, 38.0)  # lon/lat window around India and the map margin
 
 
 class NaturalEarth(Source):
@@ -14,9 +14,9 @@ class NaturalEarth(Source):
         publisher="Natural Earth",
         homepage="https://www.naturalearthdata.com/",
         license="Public domain",
-        description="Neighbouring countries (Canada, Mexico, Cuba, the Bahamas; shown fogged), large lakes and major rivers. "
-        f"Files are pinned to the natural-earth-vector release {TAG}.",
-        used_for=["Foreign land (Canada, Mexico, Caribbean)", "Lakes", "Rivers"],
+        description="Neighbouring countries (Pakistan, China, Nepal, Bhutan, Bangladesh, Myanmar, Sri Lanka and the "
+        f"Maldives; shown fogged), large lakes and major rivers. Files are pinned to the natural-earth-vector release {TAG}.",
+        used_for=["Foreign land (India's neighbours)", "Lakes", "Rivers"],
     )
 
     FILES = ["ne_50m_admin_0_countries", "ne_50m_lakes", "ne_50m_rivers_lake_centerlines"]
@@ -32,8 +32,10 @@ class NaturalEarth(Source):
         return load_geojson(self.raw_dir / self._path(name))
 
     def process(self):
-        # Every non-US country with land in the window (Canada, Mexico, Cuba, the Bahamas, Bermuda...),
-        # keeping only its rings there, so foreign coasts inside the map are land rather than sea.
+        # Every country with land in the window (India's neighbours — Pakistan, China, Nepal, Bhutan,
+        # Bangladesh, Myanmar, Sri Lanka — and the Central Asian corner in the north-west), keeping only
+        # its rings there, so foreign coasts inside the map are land rather than sea. India's own polygon
+        # is in the list as well; the state outlines are tested before it.
         countries = []
         for f in self._features("ne_50m_admin_0_countries"):
             if f["properties"].get("ADM0_A3") == "USA":
@@ -54,6 +56,7 @@ class NaturalEarth(Source):
                     rivers.append(
                         {"name": p.get("name"), "rank": p.get("scalerank", 10), "featurecla": p.get("featurecla"), "line": line}
                     )
+        print(f"    {len(countries)} countries, {len(lakes)} lakes, {len(rivers)} rivers in the map window")
         return {
             "vintage": f"Natural Earth {TAG} (1:50m)",
             "_files": [self._path(n) for n in self.FILES],
