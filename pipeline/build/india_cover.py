@@ -1,9 +1,12 @@
 """Land cover for the India map, from OpenStreetMap landuse polygons.
 
 `usaciv` gets its cover from NLCD, a 30 m raster covering only the United States. India has
-no equivalent, so this module reads OSM landuse, natural and building polygons instead and
+no equivalent, so this module reads OSM landuse and natural polygons instead and
 maps them onto the SAME cover ids the renderer already knows, so the terrain art, the
 world.json contract and every lens keep working.
+
+Building footprints are NOT classified: OSM gives them a dozen classes of their own
+(house, apartments, church, ...) and no cover id describes a building.
 
 Caveat, printed in the Almanac: OSM landuse is crowd-sourced and uneven. Farmland and forest
 are well mapped over much of India; scrub, pasture and wetland are patchy.
@@ -14,8 +17,10 @@ from __future__ import annotations
 # Geofabrik's shapefiles carry `fclass` — the OSM VALUE — and `code`, a numeric Geofabrik
 # code. There is no `fcode` and no `type` column: classify on `fclass`.
 #
-# The values below are the ones actually present in the downloaded extract, counted on
-# 2026-11-26. Anything not listed here classifies as None (unknown), never as a guess.
+# A SUPERSET of the values present in the downloaded extract: the rows actually present
+# were counted on 2026-11-26 and are listed in the COVER table above. Keeping a few
+# extra keys costs nothing — a class with no rows simply never fires. Anything not
+# listed here classifies as None (unknown), never as a guess.
 FCLASS = {
     # landuse
     "farmland": 7, "orchard": 7, "farmyard": 7, "vineyard": 7, "greenhouse_horticulture": 7,
@@ -32,28 +37,48 @@ FCLASS = {
     "glacier": 11,
 }
 
+# (id, key, name, color, rule). The rule text reaches the Almanac, so it must name
+# EVERY fclass the module maps — an under-described rule publishes a mapping the
+# data does not follow.
+#
+# Which ids the 2026-11-26 extract can actually produce, counted over both the
+# landuse and the natural layers:
+#   1 deciduous  - 0 rows: OSM landuse carries no species split
+#   2 evergreen  - 0 rows: same
+#   3 forest     - 42,701 landuse 'forest' + 30,267 natural 'tree' + 14 'wood'
+#   4 scrub      - 8,611 'scrub' + 196 'heath'
+#   5 grassland  - 20,945 'park' + 5,262 'grass' + 4,496 'recreation_ground' + 1,095 'meadow' + 111 'allotments'
+#   6 pasture    - 0 rows: no 'pasture' polygon in the extract
+#   7 cropland   - 51,478 'farmland' + 3,538 'orchard' + 2,481 'farmyard' + 16 'vineyard'
+#   8 wetland    - 0 rows: no 'wetland' or 'marsh' polygon in the extract
+#   9 urban      - 187,138 'residential' + 12,718 'industrial' + 6,055 'commercial' + 1,327 'military' + 1,275 'retail'
+#   10 barren    - 3,920 'quarry' + 743 'beach'
+#   11 ice       - 2,735 'glacier'
 COVER = [
     (1, "forest_deciduous", "Deciduous forest", "#4f7a35", "not produced in Stage 1: OSM landuse carries no species split"),
     (2, "forest_evergreen", "Conifer forest", "#2f5a3a", "not produced in Stage 1: OSM landuse carries no species split"),
-    (3, "forest_mixed", "Forest", "#43703f", "OSM landuse 'forest' and natural 'tree'/'wood'"),
-    (4, "scrub", "Scrub & desert", "#c9b07a", "OSM landuse 'heath', 'scrub' or 'desert'"),
-    (5, "grassland", "Grassland", "#a9b35a", "OSM landuse 'meadow', 'grass' or 'village_green'"),
-    (6, "pasture", "Pasture", "#8fb04e", "OSM landuse 'pasture'"),
-    (7, "cropland", "Cropland", "#c2b84e", "OSM landuse 'farmland' or 'orchard'"),
-    (8, "wetland", "Wetland", "#4f8a6e", "OSM landuse 'wetland'"),
-    (9, "urban", "Urban", "#8a8378", "OSM landuse 'residential', 'industrial', 'commercial' or 'retail'"),
-    (10, "barren", "Barren", "#bfae95", "OSM landuse 'quarry', 'landfill' or 'brownfield'"),
-    (11, "ice", "Ice & snow", "#e8eef2", "OSM landuse 'glacier'"),
+    (3, "forest_mixed", "Forest", "#43703f", "OSM landuse 'forest'; natural 'tree' and 'wood'. Keyed forest_mixed to match the contract; OSM cannot split species"),
+    (4, "scrub", "Scrub & desert", "#c9b07a", "OSM landuse 'scrub' and 'heath'"),
+    (5, "grassland", "Grassland", "#a9b35a", "OSM landuse 'park', 'grass', 'recreation_ground', 'meadow' and 'allotments'"),
+    (6, "pasture", "Pasture", "#8fb04e", "not produced in Stage 1: no 'pasture' polygon in the extract"),
+    (7, "cropland", "Cropland", "#c2b84e", "OSM landuse 'farmland', 'orchard', 'farmyard' and 'vineyard'"),
+    (8, "wetland", "Wetland", "#4f8a6e", "not produced in Stage 1: no 'wetland' or 'marsh' polygon in the extract"),
+    (9, "urban", "Urban", "#8a8378", "OSM landuse 'residential', 'industrial', 'commercial', 'military' and 'retail'"),
+    (10, "barren", "Barren", "#bfae95", "OSM landuse 'quarry'; natural 'beach'"),
+    (11, "ice", "Ice & snow", "#e8eef2", "OSM natural 'glacier'"),
 ]
 
 # Cover id -> the pct key it contributes to, matching world.json's pct keys.
+#
+# Barren (10) and ice (11) deliberately contribute to NO pct key — exactly as in
+# usaciv, whose PCT has no barren/ice group. Folding them in would make a glacier
+# hex report pct.forest = 100 while its cover is 11, and the browser would then
+# blend forest green into the ice tile and scatter trees on a glacier.
 PCT_KEY = {
     1: "forest", 2: "forest", 3: "forest",
     4: "shrub", 5: "grass", 6: "pasture", 7: "crop", 8: "wetland",
-    9: "developed", 10: "shrub", 11: "forest",
+    9: "developed",
 }
-
-GROUP_OF = {cid: key for cid, key in PCT_KEY.items()}
 
 
 def classify_landuse(props: dict) -> int | None:
@@ -61,8 +86,10 @@ def classify_landuse(props: dict) -> int | None:
 
     Keyed on `fclass`, the OSM value, which is what Geofabrik's shapefiles carry.
     """
-    fclass = (props.get("fclass") or "").strip().lower()
-    return FCLASS.get(fclass)
+    fclass = props.get("fclass")
+    if not isinstance(fclass, str):
+        return None
+    return FCLASS.get(fclass.strip().lower())
 
 
 def cover_at(samples: list[tuple[tuple[float, float], int]]) -> tuple[int, dict[str, int]]:
@@ -80,7 +107,7 @@ def cover_at(samples: list[tuple[tuple[float, float], int]]) -> tuple[int, dict[
             continue
         total += 1
         per_cover[cid] = per_cover.get(cid, 0) + 1
-        key = GROUP_OF.get(cid)
+        key = PCT_KEY.get(cid)
         if key:
             counts[key] = counts.get(key, 0) + 1
         if cid == 9:
