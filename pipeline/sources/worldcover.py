@@ -13,9 +13,10 @@ roughly 45% cropland. WorldCover says so.
 
 **Why a grid and not the raster.** The tiles are 7.5 GB of 10 m data. The map only
 needs one class per ~1 km cell, so the source downsamples once, at process time,
-into a 3000 x 3200 byte grid (9.6 MB raw, a few hundred KB compressed) that any
-builder can sample in milliseconds. The 7.5 GB stays in data/raw/worldcover/ and is
-never read again.
+into a 3000 x 3200 byte grid (9.6 MB raw) that any builder can sample in
+milliseconds. The interim is 1.7 MB: a real 11-class grid compresses about
+seven-fold, not the thirty a uniform one would. The 7.5 GB stays in
+data/raw/worldcover/ and is never read again.
 
 **The window.** lon 68-98, lat 6-38, with room for the border states. The grid is
 north-up: row 0 is the northernmost row (lat 38), column 0 the westernmost (lon 68),
@@ -33,8 +34,8 @@ read it. This run kept a local copy because a download was already in flight; th
 ``/vsicurl/`` route is the one any new raster source should take.
 
 ``rasterio`` and ``numpy`` are imported inside :meth:`Worldcover.process`, not at the
-top of the module: the builder reads this module's grid helpers, and the one
-dependency this project has must not be dragged into the build.
+top of the module: the builder reads the grid through ``core.store``'s codec, and the
+one dependency this project has must not be dragged into the build.
 """
 
 from __future__ import annotations
@@ -148,6 +149,22 @@ def dst_transform(col0: int, row0: int) -> tuple[float, float, float, float, flo
     return (STEP, 0.0, LON0 + col0 * STEP, 0.0, -STEP, LAT1 - row0 * STEP)
 
 
+def place_tile(grid: bytearray, tile: bytes, row0: int, col0: int, width: int) -> None:
+    """Write a reprojected tile into the grid at (row0, col0).
+
+    `tile` holds the tile's rows in order, each `width` cells wide. The tile was
+    reprojected north-up, so its FIRST row is the northernmost one and goes into
+    the grid's row0; the rows follow downwards. Writing them the other way round
+    would put the country upside down, so this is where the row order is decided
+    -- and it is a plain function so a test can pin it.
+    """
+    if width <= 0:  # a window with no columns writes nothing
+        return
+    for r, start in enumerate(range(0, len(tile), width)):
+        at = (row0 + r) * COLS + col0
+        grid[at:at + width] = tile[start:start + width]
+
+
 class Worldcover(Source):
     info = SourceInfo(
         id="worldcover",
@@ -183,7 +200,14 @@ class Worldcover(Source):
                 # (a 404) and for a transfer that failed, so ask the bucket which it
                 # was: the two are counted separately, because one is expected and the
                 # other is a hole in the data.
-                published = False if self.offline else fetch.url_exists(BASE_URL + name)
+                if self.offline:
+                    # offline the bucket cannot be asked, and the only way to get here
+                    # is a cached file that was not a GeoTIFF
+                    failed.append(name)
+                    print(f"    ({i}/{len(tiles)}) {name}: cached file is not a GeoTIFF "
+                          f"-- discarded", flush=True)
+                    continue
+                published = fetch.url_exists(BASE_URL + name)
                 if published:
                     failed.append(name)
                     print(f"    ({i}/{len(tiles)}) {name}: download FAILED (published but not "
@@ -204,13 +228,13 @@ class Worldcover(Source):
 
     def process(self):
         # The one dependency, imported here so that the builders -- which read the
-        # grid helpers above -- never pull it in.
+        # grid through core.store's codec -- never pull it in.
         import numpy as np
         import rasterio
         from rasterio.transform import Affine
         from rasterio.warp import Resampling, reproject
 
-        grid = np.zeros((ROWS, COLS), dtype=np.uint8)
+        grid = bytearray(COLS * ROWS)
         used: list[str] = []
         for lat, lon in tile_bands():
             name = TILE.format(lat=lat, lon=lon)
@@ -243,22 +267,22 @@ class Worldcover(Source):
                     resampling=Resampling.nearest,
                     init_dest_nodata=True,
                 )
-            grid[row0:row1, col0:col1] = dst
+            place_tile(grid, dst.tobytes(), row0, col0, col1 - col0)
             used.append(name)
         print(f"    {len(used)} tiles -> {COLS} x {ROWS} cells of {STEP}°")
-        counts = np.bincount(grid.ravel(), minlength=101)
+        counts = np.bincount(np.frombuffer(grid, dtype=np.uint8), minlength=101)
         for code, name in CLASSES.items():
             n = int(counts[code])
-            print(f"      {code:>4} {name:<20} {n:>9,}  {100 * n / grid.size:5.1f}%")
+            print(f"      {code:>4} {name:<20} {n:>9,}  {100 * n / len(grid):5.1f}%")
         n = int(counts[0])
-        print(f"       0 {'(unmapped)':<20} {n:>9,}  {100 * n / grid.size:5.1f}%")
+        print(f"       0 {'(unmapped)':<20} {n:>9,}  {100 * n / len(grid):5.1f}%")
         return {
             "bbox": [LON0, LAT0, LON1, LAT1],
             "step": STEP,
             "cols": COLS,
             "rows": ROWS,
             "classes": sorted(CLASSES),
-            "grid": encode_grid(grid.tobytes()),
+            "grid": encode_grid(bytes(grid)),
             "vintage": VINTAGE,
             "note": "Class 80 is water and has no cover id; 0 means unmapped. The grid is "
                     "north-up: row 0 is the northernmost row of the bbox, column 0 the "

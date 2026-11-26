@@ -1,9 +1,11 @@
 """ESA WorldCover: the tile window, the grid geometry and the class mapping."""
 
+import json
 import unittest
 
 from pipeline.build.india_cover import WORLDCOVER_CLASS
 from pipeline.build.world import _WorldCoverIndex
+from pipeline.core.paths import INTERIM
 from pipeline.core.store import decode_grid, encode_grid
 from pipeline.sources.worldcover import (
     CLASSES,
@@ -18,6 +20,7 @@ from pipeline.sources.worldcover import (
     UNPUBLISHED_TILES,
     cell_index,
     dst_transform,
+    place_tile,
     tile_bands,
     window,
 )
@@ -202,6 +205,80 @@ class TestProducerRowOrder(unittest.TestCase):
         # not in the westernmost column.
         self.assertEqual(cell_index(LON0 - 0.001, LAT1), (0, -1))
         self.assertEqual(cell_index(LON0, LAT1 + 0.001), (-1, 0))
+
+
+class TestTilePlacement(unittest.TestCase):
+    """The row order of the write itself: the tile's first row goes to row0.
+
+    The tile is reprojected north-up, so its first row is its northernmost one.
+    Writing the rows the other way round would put the country upside down, which
+    is why the write is a function of its own and not a slice assignment.
+    """
+
+    TILE = bytes([40, 41, 42, 43, 44, 45])  # three rows of two cells
+
+    def test_the_tiles_first_row_lands_in_row0(self):
+        grid = bytearray(COLS * ROWS)
+        place_tile(grid, self.TILE, row0=10, col0=5, width=2)
+        self.assertEqual(grid[10 * COLS + 5:10 * COLS + 7], bytes([40, 41]))
+        self.assertEqual(grid[11 * COLS + 5:11 * COLS + 7], bytes([42, 43]))
+        self.assertEqual(grid[12 * COLS + 5:12 * COLS + 7], bytes([44, 45]))
+
+    def test_nothing_is_written_around_the_tile(self):
+        grid = bytearray(COLS * ROWS)
+        place_tile(grid, self.TILE, row0=10, col0=5, width=2)
+        self.assertEqual(grid[9 * COLS + 5], 0)  # above
+        self.assertEqual(grid[13 * COLS + 5], 0)  # below
+        self.assertEqual(grid[10 * COLS + 4], 0)  # left
+        self.assertEqual(grid[10 * COLS + 7], 0)  # right
+
+    def test_the_tiles_rows_keep_their_order(self):
+        # Each row of the tile is its own row of the grid: the tile is not
+        # flattened into the grid sideways.
+        grid = bytearray(COLS * ROWS)
+        place_tile(grid, self.TILE, row0=10, col0=5, width=2)
+        self.assertEqual(grid[10 * COLS + 5], 40)
+        self.assertEqual(grid[10 * COLS + 6], 41)
+        self.assertEqual(grid[11 * COLS + 5], 42)
+        self.assertEqual(grid[11 * COLS + 6], 43)
+        self.assertEqual(grid[12 * COLS + 5], 44)
+        self.assertEqual(grid[12 * COLS + 6], 45)
+
+
+class TestShippedGrid(unittest.TestCase):
+    """The grid the producer actually wrote, when the interim is there.
+
+    This is the end-to-end half of the row-order contract: it reads the shipped
+    bytes, so a flip anywhere in the production path -- in the transform, in the
+    tile placement, or in the slice that carries them -- shows up here and not
+    only in a helper's unit test.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        path = INTERIM / "worldcover.json"
+        if not path.exists():
+            raise unittest.SkipTest("worldcover interim not built yet")
+        cls.data = json.loads(path.read_text())["data"]
+        cls.grid = decode_grid(cls.data["grid"])
+        cls.cols = cls.data["cols"]
+
+    def share(self, code: int, r0: int, r1: int) -> float:
+        block = self.grid[r0 * self.cols:r1 * self.cols]
+        return block.count(code) / len(block)
+
+    def test_the_top_of_the_grid_is_the_himalaya(self):
+        # Rows 0-400 are lat 38-34: the Himalaya and Tibet, barren and snow.
+        self.assertGreater(self.share(60, 0, 400) + self.share(70, 0, 400), 0.4)
+        self.assertLess(self.share(40, 0, 400), 0.1)
+
+    def test_the_middle_of_the_grid_is_the_indo_gangetic_plain(self):
+        # Rows 1200-1600 are lat 26-22: the plain, cropland and trees.
+        self.assertGreater(self.share(40, 1200, 1600), 0.25)
+
+    def test_the_bottom_of_the_grid_is_the_sea(self):
+        # Rows 3000-3200 are lat 8-6: the Indian Ocean, unmapped or water.
+        self.assertGreater(self.share(80, 3000, 3200) + self.share(0, 3000, 3200), 0.5)
 
 
 class TestWorldcoverClass(unittest.TestCase):

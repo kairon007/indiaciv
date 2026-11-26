@@ -22,7 +22,11 @@ PRODUCES = ["_world", "world.json"]
 
 HEX_RADIUS_KM = 25.0
 MARGIN_KM = 200.0
-COVER_STEP_KM = 4.0  # one sample every 4 km inside each hex: enough for both sources
+# One sample every 4 km inside each hex: about 96 points, which is what a 25 km hex
+# needs to pick a dominant class. The step is set by the hex, not by the source: the
+# WorldCover cells are 1.1 km, so each point reads one cell of a finer raster and a
+# hex's shares are point samples rather than an area measurement.
+COVER_STEP_KM = 4.0
 
 # Cell owner codes (besides state index >= 0)
 WATER, FOREIGN = -1, -2
