@@ -85,6 +85,11 @@ caches, which the in-app help links to. If you publish your own copy, change the
 `web/index.html` (the social-card tags), in `SITE_URL` in `web/js/app/share.js` (printed on share images) and in
 `web/dev/trailer/storyboard.js`.
 
+> **The site address is still a placeholder.** No domain has been chosen for indiaciv, so the social-card and
+> canonical URLs in `web/index.html` and the `SITE_URL` in `web/js/app/share.js` all read
+> `https://example.invalid/indiaciv`. Change every one of them to the real address before publishing, so that
+> share cards and share images point at the India site and not at the US one.
+
 To rebuild the data from the original publishers:
 
 ```bash

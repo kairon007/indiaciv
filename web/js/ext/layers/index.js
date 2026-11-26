@@ -1,4 +1,4 @@
-// Map-art extension: tile improvements (Interstates and major highways, railroads, ports, airports),
+// Map-art extension: tile improvements (national highways and major roads, railroads, ports, airports),
 // military forts and restricted ground, wonders and protected land, and freight trade routes, each as a static layer
 // drawn into the cached map (nothing animates; an idle map draws no frames), with a switch in the "Map" menu.
 //
@@ -11,12 +11,12 @@ import { makeLayers } from "./layers.js";
 import { tips } from "./tips.js";
 
 const TOGGLES = [
-  { id: "roads", label: "Roads", icon: "t-road", def: true, title: "Interstates and major highways (Natural Earth, as map art)", layers: ["roads"] },
+  { id: "roads", label: "Roads", icon: "t-road", def: true, title: "National highways and major roads (Natural Earth, as map art)", layers: ["roads"] },
   { id: "rail", label: "Railroads", icon: "t-rail", def: true, title: "Main and secondary rail lines (Natural Earth, as map art)", layers: ["rail"] },
-  { id: "hubs", label: "Ports & airports", icon: "d-harbor", def: true, title: "USACE principal ports by tonnage, FAA primary and cargo airports", layers: ["hubs"] },
-  { id: "military", label: "Military", icon: "m-army", def: true, title: "DoD installations as forts, the largest ranges as restricted ground", layers: ["forts", "restricted", "plates"] },
+  { id: "hubs", label: "Ports & airports", icon: "d-harbor", def: true, title: "Principal ports by tonnage, primary and cargo airports", layers: ["hubs"] },
+  { id: "military", label: "Military", icon: "m-army", def: true, title: "Military installations as forts, the largest ranges as restricted ground", layers: ["forts", "restricted", "plates"] },
   { id: "wonders", label: "Wonders", icon: "w-landmark", def: true, title: "Most-visited parks, top research universities and curated landmarks", layers: ["wonders", "protected", "plates"] },
-  { id: "trade", label: "Trade routes", icon: "t-trade", def: false, title: "The 40 largest freight flows between states (FAF5 estimates)", layers: ["trade"] },
+  { id: "trade", label: "Trade routes", icon: "t-trade", def: false, title: "The 40 largest freight flows between states (freight estimates)", layers: ["trade"] },
 ];
 
 export function install(app) {

@@ -35,7 +35,7 @@
 //   are earthy mounds strung along the local ridge direction (Appalachian Valley-and-Ridge) with single trees on
 //   their crests and flanks; desert ranges are grey-brown fault-block mountains, lined up north–south and broken
 //   by sage basins in the Ladakh basin-and-range; snow follows the highest sample (elev_max); mesas and buttes only
-//   appear on the Ladakh plateau between 2,900 and 4,300 m.
+//   appear on the Ladakh plateau between 3,900 and 5,500 m.
 //   Sprites are never mirrored: the light always comes from the upper left, so variety comes from variants,
 //   jitter, scale and composition instead.
 //   LOD: far = texture, fields, mountains, hills and one clump per forest; mid = + marsh, suburbs, sparse scrub;
@@ -414,7 +414,7 @@ function geo(w, i) {
  *  and buttes are drawn. */
 function onPlateau(w, i) {
   const e = w.raw.elev[i];
-  if (e < 2900 || e > 4300) return false; // the plateau's own heights, not the high ranges or the valleys
+  if (e < 3900 || e > 5500) return false; // the plateau's own heights, not the high ranges or the valleys
   const t = geo(w, i);
   if (!t) return hash01(i, 97) < 0.5; // synthetic worlds (the dev gallery): some high desert
   const lon = t.lon[i], lat = t.lat[i];
@@ -688,7 +688,9 @@ function planCell(env, i) {
 
   // Basin and range: in the Ladakh basin-and-range about a third of the "mountain" hexes are drawn as the basin
   // between two ranges (sage flats and a dry lake), so the ranges read as separate north–south ridges, not a carpet of peaks.
-  if (rel >= 2 && desert && !snowy && !city && inGreatBasin(w, i) && h(61) < 0.32) {
+  // The selection is on desert cover, not on !snowy: the rain-shadow basins sit at 3,000-5,000 m, where the snow rule
+  // (above 3,000 m, or rel === 3) already calls them snowy, so a !snowy test could never pick one.
+  if (rel >= 2 && desert && !city && inGreatBasin(w, i) && h(61) < 0.32) {
     flat("cracks", "", vary(62, 6), (h(63) - 0.5) * 0.3, (h(64) - 0.5) * 0.3, 0.7 + h(65) * 0.3);
     if (mid) {
       const n = lod === "mid" ? 2 : lod === "near" ? 4 : 6;
@@ -823,7 +825,7 @@ function planCell(env, i) {
 /** Mountains and peaks: 1–3 massifs per cell (jittered, rescaled), bridges toward mountain neighbours, foothills. */
 function planMountains(c) {
   const { w, i, h, vary, up, cv, elev, desert, isForest, snowy, near, city, lod, bridges } = c;
-  const plateau = desert && !snowy && onPlateau(w, i);
+  const plateau = desert && onPlateau(w, i);
   const hf = Math.min(1.14, Math.max(0.82, 0.8 + (elev - 1200) / 6000)); // higher ground, taller peaks
   if (plateau && h(3) < 0.34) {
     // Canyon country: a table mesa, sometimes with a butte standing off it.
@@ -832,7 +834,7 @@ function planMountains(c) {
     if (h(6) < 0.5) up("mesa", "butte", vary(7, NV_MESA), jx + (h(8) < 0.5 ? -0.62 : 0.64), 0.52 + (h(9) - 0.5) * 0.1, 0.62 + h(10) * 0.2);
   } else {
     const style = mtnStyle(c, plateau);
-    const basin = desert && !snowy && inGreatBasin(w, i);
+    const basin = desert && inGreatBasin(w, i);
     const jx = (h(1) - 0.5) * 0.5, jy = (h(2) - 0.5) * 0.22;
     // Ladakh ranges vary more in size and line up north–south; elsewhere massifs cluster side by side.
     const f0 = basin ? 0.6 + h(5) * 0.55 : 0.8 + h(5) * 0.3;
