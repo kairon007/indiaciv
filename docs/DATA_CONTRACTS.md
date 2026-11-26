@@ -13,9 +13,9 @@ Per-cell arrays have length `grid.cols * grid.rows`, with index `row * cols + co
 * **Builders** (`pipeline/build/*.py`) are discovered automatically: a module with `REQUIRES`, `PRODUCES` and `build()`.
   They run in dependency order. Interims made by builders start with `_`. Helpers without `build()` (e.g. `yields.py`) are fine.
 * The **`_world` interim** (made by `world`) holds: `grid`, `projection` (`MapProjection` kwargs), `owner`, `district`,
-  `county_samples` (7 district indices per US cell, `[]` for other cells; sample 0 = centre), `states` (fips list, same order as
-  world.json states), `districts` (geoid list), `water`, `cover`, `pct` (same as world.json). Builders that need to know whether a
-  cell is land must use `owner[cell] >= 0`.
+  `district_samples` (7 district indices per Indian cell, `[]` for other cells; sample 0 = centre), `states` (state code
+  list, same order as world.json states), `districts` (Census 2011 district code list), `water`, `cover`, `pct` (same as
+  world.json). Builders that need to know whether a cell is land must use `owner[cell] >= 0`.
 * Python is **standard library only**. Downloads go through `Source.download()` (or `Source.download_prefix()` for the
   leading block of a big sorted file), which cache them and record provenance in `data/raw/<id>/manifest.json`;
   `Source.discard(rel_path)` forgets a cached file that turned out to be bad. All three wrap `core.fetch`.
@@ -42,9 +42,9 @@ Per-cell arrays have length `grid.cols * grid.rows`, with index `row * cols + co
 ```jsonc
 {
   "version": 2,
-  "grid": {"radius": 25, "cols": 117, "rows": 90},
-  "width": 5002.0, "height": 3301.7, "margin": 200,
-  "owner":  [int],   // -1 water, -2 foreign land (Canada, Mexico, the Caribbean), >=0 index into states
+  "grid": {"radius": 25, "cols": 77, "rows": 101},
+  "width": 3263.1, "height": 3732.0, "margin": 200,
+  "owner":  [int],   // -1 water, -2 foreign land (Pakistan, Nepal, China, ...), >=0 index into states
   "district": [int],   // index into districts, -1 if none
   "elev":   [int],   // metres. Land: mean of land samples only. Water: mean of the hex's ETOPO samples below sea
                      // level (its depth, <= 0); lakes: min(mean, 0); -4000 where ETOPO has no samples
@@ -52,26 +52,59 @@ Per-cell arrays have length `grid.cols * grid.rows`, with index `row * cols + co
   "water":  [int],   // 0 land, 1 ocean, 2 coast (next to land or shallower than 200 m), 3 lake
   "relief": [int],   // 0 flat, 1 hills, 2 mountains, 3 peaks (alpine). 0 for water. A hex whose lower 60% of land
                      // samples is flat lowland (spread < 60 m, under 400 m) is eased one class (valley floors)
-  "cover":  [int],   // land-cover id (see tables.cover). 0 = unknown/none (water, foreign land outside NLCD)
-  "pct": {           // share of the cell's land samples, 0..100 ints (US cells; 0 elsewhere)
+  "cover":  [int],   // land-cover id (see tables.cover). 0 = unknown/none (water, foreign land, or land with no OSM polygon)
+  "pct": {           // share of the cell's land-cover samples, 0..100 ints (Indian cells; 0 elsewhere)
     "forest": [int], "crop": [int], "pasture": [int], "grass": [int], "shrub": [int],
     "wetland": [int], "developed": [int]
   },
   "tables": {
     "water":  [{"id": 0, "name": "Land"}, {"id": 1, "name": "Ocean", "color": "#1b4266", "rule": "..."}, ...],
     "relief": [{"id": 0, "name": "Flat", "rule": "..."}, ...],
-    "cover":  [{"id": 1, "key": "forest_deciduous", "name": "Deciduous forest", "color": "#4f7a35", "nlcd": [41], "rule": "..."}, ...]
+    "cover":  [{"id": 1, "key": "forest_deciduous", "name": "Deciduous forest", "color": "#4f7a35", "rule": "..."}, ...],
+    "notes":  {"water": "...", "relief": "...", "cover": "..."}
   },
-  "states":   [{"code": "01", "abbr": "AL", "name": "Alabama"}],
-  "districts": [{"district_code": "01001", "name": "Autauga District"}],
-  "rivers":   [{"name": "Mississippi", "rank": 1, "pts": [x0, y0, x1, y1, ...]}]   // clipped to the map; no lake centerlines
+  "states":   [{"code": "IN-AN", "abbr": "AN", "name": "Andaman & Nicobar", "since": null}],
+  "districts": [{"code": "0101", "district_code": "0101", "name": "Kupwara", "state_code": "01",
+                 "since": null, "area_km2": null, "population": null}],
+  "rivers":   [{"name": "Ganges", "rank": 1, "pts": [x0, y0, x1, y1, ...]}]   // clipped to the map; no lake centerlines
 }
 ```
 
+* **`states`**: `code` is the geoBoundaries shapeISO code (`IN-UP`), `abbr` the short form used by the panels (`UP`),
+  `since` the year the unit took its present form (`null` for the 26 states and older union territories unchanged
+  since the States Reorganisation Act of 1956).
+* **`districts`**: the Census 2011 district code (`0101`), its name and the Census state code (`01`). `district_code`
+  repeats `code` under the key `districts.json` rows use. `since`, `area_km2` and `population` are `null` until the
+  population data lands; `null` always means "no data".
+* **`district`**: the majority district of the hex's 7 sample points, and it lies in the hex's own state where the
+  samples allow it. The far-north Ladakh and Jammu & Kashmir area the 2011 census could not enumerate belongs to no
+  district; those hexes stay Indian land and borrow the district of their nearest mapped neighbour in the same state.
+
 Cover ids (fixed): 0 none · 1 forest_deciduous · 2 forest_evergreen · 3 forest_mixed · 4 scrub (scrub & desert) ·
 5 grassland · 6 pasture · 7 cropland · 8 wetland · 9 urban · 10 barren · 11 ice.
-Dominant cover per cell = the largest group among its land samples. A cell is **urban** if NLCD 22+23+24 (developed
-low/med/high) ≥ 30% of land samples. NLCD 21 (developed open space) counts toward grassland.
+Dominant cover per cell = the largest group among its land-cover samples. A cell is **urban** if the OSM developed
+classes (residential, industrial, commercial, military, retail) are ≥ 30% of the samples.
+
+Cover comes from **OpenStreetMap landuse polygons**, not from a raster: the builder samples a 4 km lattice inside each
+hex and takes the OSM polygon under each point. The shares are of the points that landed on a land-use polygon,
+rounded to whole percent, so ice and barren land count in the denominator but in no group. The `tables.cover` rows have
+no `nlcd` key (there is no NLCD here) and their `rule` text names the OSM tags each id is built from. OSM landuse is
+crowd-sourced and uneven: forest is mapped over large parts of the country, while farmland appears as small field
+boundaries, so a hex can read as forest where it is really farmland; scrub, pasture and wetland are patchy. Foreign
+hexes (Pakistan, Nepal, China, ...) carry no cover.
+
+### Sources behind world.json
+
+| Interims | Source id | Publisher | Licence |
+|---|---|---|---|
+| `india_boundaries` | `india_boundaries` | geoBoundaries (geoLab, William & Mary), for the DataMeet India community | Creative Commons Attribution 2.5 India (CC BY 2.5 IN) |
+| `india_districts` | `india_districts` | Census of India, via the DataMeet India community | Government work (Census of India), redistributed openly by DataMeet |
+| `natural_earth` | `natural_earth` | Natural Earth | Public domain |
+| `etopo` | `etopo` | NOAA National Centers for Environmental Information (via ERDDAP) | Public domain (U.S. Government work) |
+| `osm_vector_landuse`, `osm_vector_natural` | `osm_vector` | OpenStreetMap contributors, packaged by Geofabrik | Open Database License (ODbL) 1.0 |
+
+The OSM extract is written one interim per layer (`osm_vector_<layer>`, each holding its `(properties, geometry)`
+tuples under `features`), so a builder reads only the layers it needs.
 
 ## cities.json
 

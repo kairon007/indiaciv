@@ -23,9 +23,9 @@
 //   1. Texture: one world-anchored repeating pattern per texture family (grass strokes, canopy dapples, sand
 //      ripples, rock speckle, marsh streaks, snow), filled through one Path2D of hexes per family.
 //   2. Fields: cropland is one world-anchored patchwork pattern (big fields, furrows, windbreaks), so fields run on
-//      across neighbouring hexes. Its orientation follows the survey grid: west of ~82.5°W the fields are squared
-//      to the meridians (the township-and-range grid), rotated per 3° band by the projection's convergence; in the
-//      East each ~280 km region gets its own irregular direction.
+//      across neighbouring hexes. Its orientation follows the survey grid: in the Punjab and Haryana square-village
+//      country (73.5°E to 77.5°E) the fields are squared to the meridians, rotated per 3° band by the projection's
+//      convergence; elsewhere each ~280 km region gets its own irregular direction.
 //   3. Stamps: every piece of art is a sprite (render/art/sprites.js) painted once per (kind, variant, zoom
 //      bucket) in "R units" (1 unit = the hex radius) and blitted with drawImage. Ground-level stamps (pastures,
 //      marsh pools, centre pivots) go first; upright stamps (trees, hills, mountains, houses) are then sorted by
@@ -34,8 +34,8 @@
 //   stamps on the edges shared with neighbours of the same relief so ranges run on across hexes. Wooded hills
 //   are earthy mounds strung along the local ridge direction (Appalachian Valley-and-Ridge) with single trees on
 //   their crests and flanks; desert ranges are grey-brown fault-block mountains, lined up north–south and broken
-//   by sage basins in the Great Basin; snow follows the highest sample (elev_max); mesas and buttes only appear on
-//   the Colorado Plateau between 1,400 and 2,400 m.
+//   by sage basins in the Ladakh basin-and-range; snow follows the highest sample (elev_max); mesas and buttes only
+//   appear on the Ladakh plateau between 2,900 and 4,300 m.
 //   Sprites are never mirrored: the light always comes from the upper left, so variety comes from variants,
 //   jitter, scale and composition instead.
 //   LOD: far = texture, fields, mountains, hills and one clump per forest; mid = + marsh, suburbs, sparse scrub;
@@ -379,9 +379,9 @@ const ALBERS = (() => {
   return { RE, n, c, rho0: (RE * Math.sqrt(c - 2 * n * Math.sin(p0))) / n, lon0: 80 };
 })();
 // The shipped grid's fitted projection, used when world.json does not carry `projection`.
-// India's is not known until the world builder has fitted it (Task 10), so this is null for now:
-// with no known projection geo() returns null and the geography-dependent art is skipped.
-const SHIPPED_PROJ = null;
+// The numbers the India world builder fitted (pipeline/build/world.py): the Albers origin of the
+// geoBoundaries state outlines, the map margin and the grid they cover.
+const SHIPPED_PROJ = { min_x: -1187.7011391478163, max_y: 1535.6102557832855, margin: 200.0, grid: [25.0, 77, 101] };
 const geoTables = new WeakMap();
 
 function geoTable(w) {
@@ -410,28 +410,31 @@ function geo(w, i) {
   return t;
 }
 
-/** Colorado Plateau (canyon country): the only place mesas and buttes are drawn. */
+/** The Ladakh plateau (Leh, Nubra, the Changthang): India's arid tablelands, the only place mesas
+ *  and buttes are drawn. */
 function onPlateau(w, i) {
   const e = w.raw.elev[i];
-  if (e < 1400 || e > 2400) return false; // tablelands, not the high ranges or the low desert
+  if (e < 2900 || e > 4300) return false; // the plateau's own heights, not the high ranges or the valleys
   const t = geo(w, i);
   if (!t) return hash01(i, 97) < 0.5; // synthetic worlds (the dev gallery): some high desert
   const lon = t.lon[i], lat = t.lat[i];
-  return lat > 35.8 && lat < 38.6 && lon > -112.6 && lon < -107.8;
+  return lat > 33.6 && lat < 35.6 && lon > 76.2 && lon < 79.2;
 }
 
-/** The Great Basin (Nevada, western Utah, eastern Oregon and California): basin-and-range country. */
+/** The Ladakh basin-and-range (Spiti, Zanskar, the upper Sutlej and Surlej valleys): rain-shadow
+ *  basins between parallel ranges, with dry lakes and flat sage plains between them. */
 function inGreatBasin(w, i) {
   const t = geo(w, i);
   if (!t) return false;
   const lon = t.lon[i], lat = t.lat[i];
-  return lat > 36.2 && lat < 43.6 && lon > -120.3 && lon < -111.8;
+  return lat > 31.4 && lat < 33.6 && lon > 76.4 && lon < 79.4;
 }
 
-/** Centre-pivot irrigation belongs to the dry High Plains and the West (west of ~98°W). */
+/** Centre-pivot irrigation belongs to the dry west: the canal command area of western Rajasthan
+ *  (the Indira Gandhi Canal), where the wells are deep and the fields are circles. */
 function pivotCountry(w, i) {
   const t = geo(w, i);
-  return !t || t.lon[i] < -98;
+  return !t || t.lon[i] < 74;
 }
 
 // --- 2. cropland patchwork ----------------------------------------------------------------------------------------
@@ -450,11 +453,12 @@ function isFieldCell(w, i, Rpx) {
 /** Field orientation region of a cell: {key, ang (rad), ox, oy (km pattern offset)}. */
 function fieldRegion(w, i) {
   const t = geo(w, i);
-  if (t && t.lon[i] < -82.5) {
-    // Township-and-range country: fields squared to the meridians. Rotating north by the Albers convergence
-    // n·(lon − lon0) per 3° band keeps them aligned with the real section lines.
-    const band = Math.floor((t.lon[i] + 130) / 3);
-    const lonMid = band * 3 - 130 + 1.5;
+  if (t && t.lon[i] > 73.5 && t.lon[i] < 77.5 && t.lat[i] > 28.5 && t.lat[i] < 32.5) {
+    // Square-village country: the Punjab and Haryana revenue surveys laid the villages and their fields out on
+    // a square grid, so the fields are squared to the meridians. Rotating north by the Albers convergence
+    // n·(lon − lon0) per 3° band keeps them aligned with the real survey lines.
+    const band = Math.floor((t.lon[i] - 73) / 3);
+    const lonMid = band * 3 + 73 + 1.5;
     return { key: `p${band}`, ang: -ALBERS.n * (lonMid - ALBERS.lon0) * RAD, ox: band * 37.3, oy: band * 23.9 };
   }
   // Metes-and-bounds country (or no projection): an irregular direction per ~280 km region.
@@ -674,16 +678,16 @@ function planCell(env, i) {
   const isForest = cv === COVER.DECIDUOUS || cv === COVER.EVERGREEN || cv === COVER.MIXED;
   const forestPct = w.pct?.forest ? w.pct.forest[i] || 0 : isForest ? 70 : 0;
   const desert = cv === COVER.SCRUB || cv === COVER.BARREN;
-  // Snow from absolute height: the highest sample in the hex (world.json elev_max) catches ranges like the Sierra
-  // Nevada whose mean is held down by their valleys. Arid ranges stay bare below ~3200 m.
+  // Snow from absolute height: the highest sample in the hex (world.json elev_max) catches ranges like the
+  // Karakoram whose mean is held down by their valleys. Arid ranges stay bare below ~3200 m.
   const emax = w.raw.elev_max ? w.raw.elev_max[i] : elev;
   const snowy = cv === COVER.ICE || rel === 3 || (desert ? elev > 3000 || emax > 3200 : elev > 2400 || emax > 3000);
   const alpine = rel === 3 || (rel === 2 && emax > 3500); // the tallest summits get the big snow-capped peak
   const near = atLeast(lod, "near"), mid = atLeast(lod, "mid"), close = lod === "close";
   const c = { w, i, h, vary, up, rel, cv, elev, alpine, isForest, forestPct, desert, snowy, near, lod, city, bridges: env.bridges };
 
-  // Basin and range: in the Great Basin about a third of the "mountain" hexes are drawn as the basin between two
-  // ranges (sage flats and a dry lake), so the ranges read as separate north–south ridges, not a carpet of peaks.
+  // Basin and range: in the Ladakh basin-and-range about a third of the "mountain" hexes are drawn as the basin
+  // between two ranges (sage flats and a dry lake), so the ranges read as separate north–south ridges, not a carpet of peaks.
   if (rel >= 2 && desert && !snowy && !city && inGreatBasin(w, i) && h(61) < 0.32) {
     flat("cracks", "", vary(62, 6), (h(63) - 0.5) * 0.3, (h(64) - 0.5) * 0.3, 0.7 + h(65) * 0.3);
     if (mid) {
@@ -830,7 +834,7 @@ function planMountains(c) {
     const style = mtnStyle(c, plateau);
     const basin = desert && !snowy && inGreatBasin(w, i);
     const jx = (h(1) - 0.5) * 0.5, jy = (h(2) - 0.5) * 0.22;
-    // Great Basin ranges vary more in size and line up north–south; elsewhere massifs cluster side by side.
+    // Ladakh ranges vary more in size and line up north–south; elsewhere massifs cluster side by side.
     const f0 = basin ? 0.6 + h(5) * 0.55 : 0.8 + h(5) * 0.3;
     up("mtn", style, vary(4, NV_MTN), jx * (basin ? 0.5 : 1), (basin ? 0.02 : 0.26) + jy, f0 * hf);
     const extra = lod === "far" ? 0 : h(8) < 0.3 ? 0 : h(8) < 0.78 ? 1 : 2;
@@ -1250,8 +1254,8 @@ function paintTree(g, upx, v, kind) {
 
 // --- mountains ---------------------------------------------------------------------------------------------------
 
-// Rock palettes. arid = Great Basin fault-block ranges (grey-brown, sage on the lower slopes, no snow);
-// desert = the red rock of the Colorado Plateau (faint bedding only, so nothing reads as a striped pyramid).
+// Rock palettes. arid = Ladakh fault-block ranges (grey-brown, sage on the lower slopes, no snow);
+// desert = the bare rock of the Ladakh plateau (faint bedding only, so nothing reads as a striped pyramid).
 const MTN = {
   rock: { lit: "#b9a990", lit2: "#8d7d68", sh: "#5f5246", sh2: "#43392f", line: "#2a2119", snow: 0, h: 0.95 },
   rocksnow: { lit: "#aea89f", lit2: "#837c72", sh: "#5b5752", sh2: "#3d3a37", line: "#24211e", snow: 0.42, h: 1.02 },
@@ -1418,7 +1422,7 @@ function drawPeak(g, p, S, r, px) {
 }
 
 /**
- * Colorado Plateau tablelands. "mesa": a broad table (sometimes with a butte standing off it); "butte": a narrow
+ * Ladakh plateau tablelands. "mesa": a broad table (sometimes with a butte standing off it); "butte": a narrow
  * tower. Both: a flat caprock top, sheer cliffs (lit front face, shaded side face, vertical fluting, a dark caprock
  * lip) standing on a concave talus skirt that fans out onto the ground.
  */
@@ -2059,7 +2063,7 @@ function pickWeighted(r, weights) {
   return weights.length - 1;
 }
 
-/** A centre-pivot circle (High Plains irrigation) laid over the field patchwork: a green or ripening disc with
+/** A centre-pivot circle (Rajasthan's canal irrigation) laid over the field patchwork: a green or ripening disc with
  *  wheel tracks and the sprinkler arm, a soft dark rim where it meets the surrounding dry corners. */
 function paintPivot(g, upx, v) {
   const r = rng(v * 557 + 19);
