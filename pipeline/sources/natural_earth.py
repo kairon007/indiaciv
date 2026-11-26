@@ -1,3 +1,11 @@
+"""Natural Earth 1:50m: the countries around India, plus lakes and major rivers.
+
+The country layer holds India's neighbours — Pakistan, China, Nepal, Bhutan, Bangladesh, Myanmar,
+Sri Lanka and the smaller ones in the window — drawn as fogged foreign land. India itself is not in
+the layer: its outline comes from the state boundaries, so where the two publishers draw the border
+differently no strip of India is left drawn as foreign land.
+"""
+
 from ..core.geo import bbox_intersects, geojson_lines, geojson_rings, load_geojson
 from ..core.source import Source, SourceInfo
 
@@ -15,7 +23,8 @@ class NaturalEarth(Source):
         homepage="https://www.naturalearthdata.com/",
         license="Public domain",
         description="Neighbouring countries (Pakistan, China, Nepal, Bhutan, Bangladesh, Myanmar, Sri Lanka and the "
-        f"Maldives; shown fogged), large lakes and major rivers. Files are pinned to the natural-earth-vector release {TAG}.",
+        f"Maldives; shown fogged), large lakes and major rivers. India itself is not in this layer: its outline "
+        f"comes from the state boundaries. Files are pinned to the natural-earth-vector release {TAG}.",
         used_for=["Foreign land (India's neighbours)", "Lakes", "Rivers"],
     )
 
@@ -32,13 +41,13 @@ class NaturalEarth(Source):
         return load_geojson(self.raw_dir / self._path(name))
 
     def process(self):
-        # Every country with land in the window (India's neighbours — Pakistan, China, Nepal, Bhutan,
-        # Bangladesh, Myanmar, Sri Lanka — and the Central Asian corner in the north-west), keeping only
-        # its rings there, so foreign coasts inside the map are land rather than sea. India's own polygon
-        # is in the list as well; the state outlines are tested before it.
+        # Every country with land in the window except India itself (Pakistan, China, Nepal, Bhutan,
+        # Bangladesh, Myanmar, Sri Lanka, the smaller ones and the Central Asian corner in the
+        # north-west), keeping only its rings there, so foreign coasts inside the map are land rather
+        # than sea.
         countries = []
         for f in self._features("ne_50m_admin_0_countries"):
-            if f["properties"].get("ADM0_A3") == "USA":
+            if f["properties"].get("ADM0_A3") in ("IND", "USA"):
                 continue
             rings = [r for r in geojson_rings(f["geometry"]) if bbox_intersects(r, BBOX)]
             if rings:
