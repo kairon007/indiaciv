@@ -35,7 +35,7 @@ from .build import BUILDERS
 from .core import fetch
 from .core.paths import INTERIM, WEB, WEB_DATA
 from .core.store import save_interim
-from .sources import BY_ID, SOURCES
+from .sources import BY_ID, RETIRED_BY_ID, RETIRED_SOURCES, SOURCES
 
 
 def _pick(names, registry, kind):
@@ -47,11 +47,20 @@ def _pick(names, registry, kind):
     return names
 
 
+def _pick_sources(names):
+    """The sources to fetch or process. The registry holds the sources this build uses;
+    the ones inherited from usaciv are retired and are not among them."""
+    retired = [n for n in names if n in RETIRED_BY_ID]
+    if retired:
+        sys.exit(f"retired source(s), inherited from usaciv and not part of this build: {', '.join(retired)}")
+    return _pick(names, BY_ID, "source")
+
+
 def cmd_fetch(names, force=False):
     if fetch.OFFLINE and force:
         sys.exit("--force re-downloads, which --offline forbids")
     missing = []
-    for sid in _pick(names, BY_ID, "source"):
+    for sid in _pick_sources(names):
         print(f"[fetch] {sid}{' (--offline: checking the cache)' if fetch.OFFLINE else ''}")
         if not fetch.OFFLINE:
             BY_ID[sid].fetch(force=force)
@@ -66,7 +75,7 @@ def cmd_fetch(names, force=False):
 
 
 def cmd_process(names):
-    for sid in _pick(names, BY_ID, "source"):
+    for sid in _pick_sources(names):
         t = time.time()
         print(f"[process] {sid}")
         data = BY_ID[sid].process()
@@ -154,6 +163,9 @@ def cmd_list():
     print("sources:")
     for s in SOURCES:
         print(f"  {s.id:20} {s.info.title}")
+    print("retired sources (inherited from usaciv, not part of this build):")
+    for s in RETIRED_SOURCES:
+        print(f"  {s.id:20} {s.info.title}")
     print("builders (in order):")
     for name, mod in BUILDERS.items():
         print(f"  {name:20} needs {', '.join(mod.REQUIRES) or '-'}")
@@ -164,17 +176,24 @@ class _DevHandler(http.server.SimpleHTTPRequestHandler):
 
     HTTP/1.1 keep-alive: the browser reuses one connection per host instead of opening a new one for every ES
     module, so a page that pulls in 25 modules does not open 25 sockets.
+
+    Keep-alive has a cost: an idle connection holds its thread until the client closes it, and a browser keeps
+    sockets open. `timeout` closes a connection that has been idle that many seconds, so the thread is released.
+    It is a timeout on reading the next request, not on the response, so a connection the browser is still using
+    (its next request on the same socket) is never cut off.
     """
 
     protocol_version = "HTTP/1.1"
+    timeout = 30
 
 
 class _DevServer(http.server.ThreadingHTTPServer):
-    """The dev server: it queues a burst of connections instead of refusing them.
+    """The dev server: it queues a burst of connections instead of failing them.
 
     socketserver listens with a backlog of 5. A browser opening its module connections all at once overflows that
-    queue and the kernel refuses the rest (ECONNREFUSED, which the browser shows as ERR_CONNECTION_RESET and
-    which leaves the page unable to boot). A deeper queue absorbs the burst.
+    queue, and the connections that do not fit fail, which leaves the page unable to boot. A deeper queue absorbs
+    the burst. How the kernel fails an overflowed connection (refused or reset) was never observed here, so the
+    deeper queue rests on the burst measurements, not on an error code.
     """
 
     request_queue_size = 128
@@ -186,10 +205,18 @@ class _DevServer(http.server.ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
-def cmd_serve(port=8765):
+def dev_server(port=8765):
+    """The dev server, bound and ready: `serve_forever()` in a thread, `shutdown()` to stop it.
+
+    Port 0 binds an ephemeral port; the chosen one is in `srv.server_address[1]`.
+    """
     handler = functools.partial(_DevHandler, directory=str(WEB))
-    with _DevServer(("127.0.0.1", port), handler) as srv:
-        print(f"serving web/ at http://127.0.0.1:{port}")
+    return _DevServer(("127.0.0.1", port), handler)
+
+
+def cmd_serve(port=8765):
+    with dev_server(port) as srv:
+        print(f"serving web/ at http://127.0.0.1:{srv.server_address[1]}")
         srv.serve_forever()
 
 
