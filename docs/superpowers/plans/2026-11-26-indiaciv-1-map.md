@@ -432,6 +432,77 @@ rename. If the count drops, a test module failed to import: check that
 git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "refactor: rename county to district, cbsa to metropolitan region"
 ```
 
+- [ ] **Step 8: Repair what the mechanical rules could not reach**
+
+The rename script replaces **words**. Three things it cannot reach are now broken, and the
+Python-only test suite cannot see any of them. Fix them **by hand** — do not add more rules to
+the script, and do not re-run it (it refuses to re-run, which is correct).
+
+**A. The City View asks for the wrong file.** The script renamed the City View's file to
+`city_sectors.json`, but the frontend still requests the bare name `"districts"` — which now
+resolves to the **map's** `districts.json`, whose shape is `{vintage, fields, columns, rows}`
+rather than the City View's `{cities, catalog, rule, industries}`. Change the request name to
+`"city_sectors"` at every call site:
+
+- `web/js/ext/cityView/index.js` — the three `app.loadData("districts")` calls that load the
+  City View's sector table
+- `web/js/ext/cityView/screen.js` — wherever the Districts section loads its file
+- `web/js/ext/advisors/core/data.js` — the `extendData(data, [...])` list and the
+  `if (n === "districts")` dispatch
+- `web/js/ext/advisors/views/explorer.js` — the same file list
+- `web/dev/trailer/stage.js` — the trailer's data requests
+
+**B. Two DOM markers now collide.** The map's member-district table used
+`<div class="cv-counties" data-counties>`; the rule turned it into `data-districts`, which is
+also the industry-districts section's marker. Give the map's table its own marker — use
+`data-member-districts` — and update the two `querySelector` calls that read it, so the
+member-district table and the industry-districts section resolve to different elements.
+
+**C. Producers renamed their keys; JS consumers still read the old ones.** `geoid` and `fips`
+were renamed only as quoted literals, so Python emitters now write `district_code` and `code`
+while JavaScript still reads `geoid` and `fips` as property accesses. Update the readers:
+
+- `web/js/ext/advisors/core/data.js` — `c.geoid` and `v.geoid` → `.district_code`
+- `web/js/ext/cityView/screen.js` — `r[col.geoid]` → `r[col.district_code]`
+- `web/js/ext/advisors/views/culture.js` — `r[ci.geoid]` → `r[ci.district_code]`
+- `web/js/world.js`, `web/js/ui/statePanel.js`, `web/js/main.js` — `.fips` → `.code`
+
+**D. Upstream publishers' column headers were renamed too.** The rule changed the *external*
+column names the US sources read, so those sources no longer match their downloads. Restore
+the literal upstream names while keeping the internal variable names `mr`:
+
+- `pipeline/sources/cbsa_delineation.py` — `"MR Code"` → `"CBSA Code"`, `"MR Title"` →
+  `"CBSA Title"`
+- `pipeline/sources/faf5.py` — `"MR Code"`/`"MR Title"` → `"CBSA Code"`/`"CBSA Title"`
+- `pipeline/sources/pep.py` — the `b"MR,"` header match → `b"CBSA,"`, and `r["MR"]` →
+  `r["CBSA"]`
+- `pipeline/sources/ipeds.py` — `r.get("MR")` → `r.get("CBSA")`
+
+**E. Leftover identifiers.** Rename the internal names the word-boundary rules could not
+reach, on both the Python and the JavaScript side so they stay in step:
+`lenses.faith_county`, `disasters.county_declarations`, `lenses.amenities_by_county`,
+`main.js`'s `loadCounties`, `screen.js`'s `countiesTable`, `data.js`'s `shortCounty`,
+`COUNTY_LENS`, `countyVintage`, `data.countiesOffMap`.
+
+**F. Stale text.** `pipeline/check.py`'s error messages still say *"needs fips, abbr, name"* and
+*"needs geoid, name"* — say `code` and `district_code`. `docs/DATA_CONTRACTS.md`'s
+`city_sectors.json` section says it is built by `pipeline/build/districts.py`; it is built by
+`pipeline/build/city_sectors.py`. `pipeline/sources/census_gazetteer.py` emits `district_code`
+for **place** rows — those are cities, so the key should be `code`.
+
+**Verify.** The Python suite must still be 176 tests, OK. Then confirm the two data names now
+resolve to the right files:
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+grep -rn '"districts"' web/js web/dev | grep -v "^web/js/ext/cityView/city_sectors.js" || echo "no stray districts data-name"
+grep -rn 'loadData("city_sectors")' web/js
+grep -rn "geoid\|\.fips" web/js || echo "no stale JS key accesses"
+grep -rn '"MR Code"\|"MR Title"\|b"MR,"' pipeline/sources/ || echo "no renamed upstream headers"
+```
+
+**Commit** as `fix(rename): repair the cross-language and upstream-header breakage`.
+
 ---
 
 ### Task 3: India Albers projection
