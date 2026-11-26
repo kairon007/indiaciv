@@ -9,7 +9,7 @@
 //        ╭──────────╮
 //        │TECH CITY │                                      city-type tab (only on banners that show the yield row,
 //                                                         when state.cityBadges has one: the City View extension
-//                                                         fills it from districts.json once the map is zoomed in)
+//                                                         fills it from city_sectors.json once the map is zoomed in)
 //
 // De-cluttering: the selected and hovered cities go first, then cities by population, down to a population floor
 // that falls with zoom and a count budget that scales with the screen area. Only the biggest few cities in view

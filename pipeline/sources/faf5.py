@@ -5,10 +5,10 @@ streamed with zipfile + csv, never extracted to disk. Only domestic flows (trade
 for the newest year in the file, summed per unordered pair of FAF zones and per domestic mode, with
 the leading commodities of each pair. Imports and exports are summed per zone.
 
-Zones are 2017 Commodity Flow Survey areas: a metro area's part of one state (a CSA or CBSA code,
-"CFSMA") or the rest of a state (CFSMA 99999). The zone's member counties are resolved here from the
-crosswalk and the July 2023 OMB delineation (CSA/CBSA → counties, restricted to the zone's state);
-"rest of state" zones get the state's remaining counties.
+Zones are 2017 Commodity Flow Survey areas: a metro area's part of one state (a CSA or MR code,
+"CFSMA") or the rest of a state (CFSMA 99999). The zone's member districts are resolved here from the
+crosswalk and the July 2023 OMB delineation (CSA/MR → districts, restricted to the zone's state);
+"rest of state" zones get the state's remaining districts.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ BASE = "https://faf.ornl.gov/faf5"
 ZIP_URL = f"{BASE}/Data/Download_Files/{RELEASE}_{YEARS}.zip"
 CROSSWALK_URL = f"{BASE}/data/CFS%20area%20code%20-%20FAF5%20zone%20id.xlsx"
 METADATA_URL = f"{BASE}/data/FAF5_metadata.xlsx"
-# The CFS areas are CSAs/CBSAs: their member counties come from the OMB delineation (the same file the
+# The CFS areas are CSAs/CBSAs: their member districts come from the OMB delineation (the same file the
 # cbsa_delineation source uses; that source does not keep CSA codes, so a copy is cached here).
 DELINEATION_URL = ("https://www2.census.gov/programs-surveys/metro-micro/geographies/reference-files/2023/"
                    "delineation-files/list1_2023.xlsx")
@@ -36,8 +36,8 @@ DELINEATION_URL = ("https://www2.census.gov/programs-surveys/metro-micro/geograp
 MODES = {1: "truck", 2: "rail", 3: "water", 4: "air", 5: "multiple", 6: "pipeline", 7: "other"}
 TOP_COMMODITIES = 5  # per zone pair
 
-# 2017 CFS areas whose CSA/CBSA code is no longer in the 2023 delineation, mapped to today's code that
-# holds the same core counties (checked against the CFS area names; see process() for the report).
+# 2017 CFS areas whose CSA/MR code is no longer in the 2023 delineation, mapped to today's code that
+# holds the same core districts (checked against the CFS area names; see process() for the report).
 CODE_PATCH: dict[str, str] = {
     "314": "315",  # Knoxville-Morristown-Sevierville, TN CSA (renumbered; 314 is now Kennewick-Richland-Walla Walla, WA)
 }
@@ -102,14 +102,14 @@ class Faf5(Source):
         return zones
 
     def _delineation(self):
-        """(code → set of county GEOIDs) for CSA and CBSA codes, plus {code: title}."""
+        """(code → set of district GEOIDs) for CSA and MR codes, plus {code: title}."""
         members, titles = defaultdict(set), {}
-        for rec in xlsx_records(self.raw_dir / self.DELINEATION, "CBSA Code"):
-            st, co = rec.get("FIPS State Code", ""), rec.get("FIPS County Code", "")
+        for rec in xlsx_records(self.raw_dir / self.DELINEATION, "MR Code"):
+            st, co = rec.get("FIPS State Code", ""), rec.get("FIPS District Code", "")
             if not (st.isdigit() and co.isdigit()):
                 continue
             geoid = st.zfill(2) + co.zfill(3)
-            for code_key, title_key in (("CBSA Code", "CBSA Title"), ("CSA Code", "CSA Title")):
+            for code_key, title_key in (("MR Code", "MR Title"), ("CSA Code", "CSA Title")):
                 code = (rec.get(code_key) or "").strip()
                 if code:
                     members[code].add(geoid)
@@ -117,18 +117,18 @@ class Faf5(Source):
         return members, titles
 
     def _member_counties(self, zones: dict[str, dict]) -> list[str]:
-        """Fill each zone's `counties` (sorted GEOIDs). Returns warnings for unmatched codes."""
+        """Fill each zone's `districts` (sorted GEOIDs). Returns warnings for unmatched codes."""
         members, titles = self._delineation()
         problems = []
-        taken = defaultdict(set)  # state fips → counties held by its metro zones
+        taken = defaultdict(set)  # state fips → districts held by its metro zones
         for z in zones.values():
             if z["cfsma"] == "99999":
                 continue
             code = CODE_PATCH.get(z["cfsma"], z["cfsma"])
             got = sorted(g for g in members.get(code, ()) if g[:2] == z["state_fips"])
             if not got:
-                problems.append(f"{z['faf']} {z['name']}: CFSMA {z['cfsma']} has no 2023 counties in {z['state']}")
-            z["counties"] = got
+                problems.append(f"{z['faf']} {z['name']}: CFSMA {z['cfsma']} has no 2023 districts in {z['state']}")
+            z["districts"] = got
             z["delineation_title"] = titles.get(code)
             taken[z["state_fips"]].update(got)
         all_counties = defaultdict(set)
@@ -137,9 +137,9 @@ class Faf5(Source):
                 all_counties[g[:2]].add(g)
         for z in zones.values():
             if z["cfsma"] == "99999":
-                # The rest of the state: every county not in one of its metro zones. Counties outside any CBSA are
-                # not in the delineation file, so the builder adds them from the map's county list (marked by None).
-                z["counties"] = sorted(all_counties[z["state_fips"]] - taken[z["state_fips"]])
+                # The rest of the state: every district not in one of its metro zones. Districts outside any MR are
+                # not in the delineation file, so the builder adds them from the map's district list (marked by None).
+                z["districts"] = sorted(all_counties[z["state_fips"]] - taken[z["state_fips"]])
                 z["rest_of_state"] = True
             else:
                 z["rest_of_state"] = False
@@ -196,7 +196,7 @@ class Faf5(Source):
                 pair_sctg[key][r[isctg].zfill(2)] += v
         print(f"    {rows:,} rows in {name}; {len(pair):,} domestic zone pairs, year {year}")
         if problems:
-            print("    ! zones without counties: " + "; ".join(problems))
+            print("    ! zones without districts: " + "; ".join(problems))
 
         pairs = []
         for (a, b), modes in sorted(pair.items()):

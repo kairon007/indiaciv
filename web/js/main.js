@@ -1168,9 +1168,9 @@ async function main() {
   }
   Object.assign(app, {
     // data. Optional files arrive via loadData(name) (and the "data" event); see docs/DATA_CONTRACTS.md.
-    data: { world, cities, states, nation, lenses: lensFile, resources, sources: sources || [], counties: null },
+    data: { world, cities, states, nation, lenses: lensFile, resources, sources: sources || [], districts: null },
     loadData,
-    loadCounties: () => loadData("counties"),
+    loadCounties: () => loadData("districts"),
     w, cam, state, cityById, lensById,
     // drawing
     requestDraw,

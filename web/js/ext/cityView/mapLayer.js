@@ -1,6 +1,6 @@
 // City View map layer: the metro's glowing border (world space) and, in screen space, the per-hex "tile yields"
 // (estimated residents + dominant land use), labels for the metro's resource sites and the district plaques (the
-// metro's real districts from districts.json, at schematic positions: see model.js placeDistricts). The border sits under the banners; the marks draw over the faded neighbour banners but under the open
+// metro's real districts from city_sectors.json, at schematic positions: see model.js placeDistricts). The border sits under the banners; the marks draw over the faded neighbour banners but under the open
 // city's own (see drawMarks). Share images get both (snapshot: true).
 import { drawIcon, hasIcon } from "../../icons.js";
 import { compact } from "./fmt.js";
@@ -178,7 +178,7 @@ export function createMapLayer(app, { focusRect = () => null } = {}) {
     // Draw `fn` in this pass? Under the banner → the "under" pass; else the "over" pass; "all" draws both.
     const mine = (rect) => pass === "all" || (pass === "under") === !!(banner && overlaps(rect, banner));
 
-    // 2. Districts (real, from districts.json; schematic positions): hex plaques with the industry icon and, nearer, its name and LQ. Their screen
+    // 2. Districts (real, from city_sectors.json; schematic positions): hex plaques with the industry icon and, nearer, its name and LQ. Their screen
     //    rects (with the label) and the open city's banner are the obstacles the site labels keep clear of.
     const obstacles = banner ? [{ x: banner.x - 2, y: banner.y - 2, w: banner.w + 4, h: banner.h + 4 }] : [];
     const plaques = []; // laid out first (they win every collision), drawn after the pills

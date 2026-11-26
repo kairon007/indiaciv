@@ -55,7 +55,7 @@ class DMDCPersonnel(Source):
         license="U.S. Government work, public",
         description="Quarterly counts of active-duty service members (Army, Navy, Marine Corps, Air Force, Space "
         "Force, Coast Guard), National Guard and Reserve members, and appropriated-fund DoD civilians, by the state of "
-        "their assigned unit or duty station. State totals only: DMDC publishes no per-installation or per-county "
+        "their assigned unit or duty station. State totals only: DMDC publishes no per-installation or per-district "
         "figures. Excludes classified data and most personnel on temporary duty or deployed; civilian counts leave out "
         "the Defense Logistics Agency (not submitted).",
         used_for=["Military advisor: troops by state and branch", "National armed-forces totals"],

@@ -1,4 +1,4 @@
-// Sortable, searchable, virtualised data table (handles all 3,100 counties smoothly).
+// Sortable, searchable, virtualised data table (handles all 3,100 districts smoothly).
 //
 // createTable(host, opts) → {setRows(rows), setColumns(cols), setHot(key, scroll), setSelected(Set|null), destroy, el}
 // opts:

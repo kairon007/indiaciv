@@ -1,5 +1,5 @@
 // Culture advisor ("Keeper of Wonders"): wonders by published rule (wonders.json), the Faith and Amenities lenses with
-// their caveats (counties.json columns), and disasters (disasters.json: FEMA declarations, NOAA billion-dollar events).
+// their caveats (districts.json columns), and disasters (disasters.json: FEMA declarations, NOAA billion-dollar events).
 import { esc, fin, el as mk, colorScale } from "../core/util.js";
 import { int, pct, money, count3 } from "../core/fmt.js";
 import { barList, shareBar, histogram } from "../core/charts.js";
@@ -20,7 +20,7 @@ export async function mount(ctx) {
   const { app, data, el, link } = ctx;
   const disastersP = app.loadData("disasters").catch(() => null); // lazy: only this advisor needs it
   const won = await app.loadData("wonders");
-  const { states: stLevel, counties } = data.levels;
+  const { states: stLevel, districts } = data.levels;
   const lensFaith = app.lensById?.get("faith"), lensTrad = app.lensById?.get("faith_tradition");
   const lensAmen = app.lensById?.get("amenities"), lensDis = app.lensById?.get("disasters");
 
@@ -28,9 +28,9 @@ export async function mount(ctx) {
   const wonders = (won?.wonders || []).map((w) => ({ ...w, key: w.id }));
   const byKind = (k) => wonders.filter((w) => w.kind === k).length;
   let adherents = null;
-  if (counties) {
+  if (districts) {
     let a = 0, p = 0;
-    for (const r of counties.rows) if (fin(r.v.faith) && fin(r.v.population)) { a += (r.v.faith / 100) * r.v.population; p += r.v.population; }
+    for (const r of districts.rows) if (fin(r.v.faith) && fin(r.v.population)) { a += (r.v.faith / 100) * r.v.population; p += r.v.population; }
     adherents = p ? (a / p) * 100 : null;
   }
   const tileEl = mk("div");
@@ -116,21 +116,21 @@ export async function mount(ctx) {
 
   // --- faith ----------------------------------------------------------------------------------------------------
   let faithStates = null;
-  if (counties && lensTrad) {
+  if (districts && lensTrad) {
     const fBody = section(el, { title: "Faith", kicker: "2020 U.S. Religion Census" });
     fBody.insertAdjacentHTML("beforeend", `<p class="adv-callout adv-caveat">${esc(lensTrad.note || lensFaith?.note || "")}</p>`);
     const cats = lensTrad.categories || [];
     const catByName = new Map(cats.map((c) => [c.name, c]));
     const popBy = new Map();
-    for (const r of counties.rows) {
+    for (const r of districts.rows) {
       const c = catByName.get(r.v.faith_tradition);
       if (c && fin(r.v.population)) popBy.set(c.id, (popBy.get(c.id) || 0) + r.v.population);
     }
-    fBody.insertAdjacentHTML("beforeend", `<h4 class="adv-h4">Residents of counties where each tradition is the largest</h4>`);
-    const tradRows = (id) => counties.rows.filter((r) => catByName.get(r.v.faith_tradition)?.id === id);
+    fBody.insertAdjacentHTML("beforeend", `<h4 class="adv-h4">Residents of districts where each tradition is the largest</h4>`);
+    const tradRows = (id) => districts.rows.filter((r) => catByName.get(r.v.faith_tradition)?.id === id);
     shareBar(fBody, {
       parts: cats.map((c) => ({ key: c.id, label: c.name, value: popBy.get(c.id) || 0, color: c.color, text: `${count3(popBy.get(c.id) || 0)} people` })),
-      onHover: (p) => link.hover(p ? rowsHighlight(counties, tradRows(p.key), { dim: true, label: p.label }) : null),
+      onHover: (p) => link.hover(p ? rowsHighlight(districts, tradRows(p.key), { dim: true, label: p.label }) : null),
       onClick: () => picker.set("trad"),
     });
     fBody.insertAdjacentHTML("beforeend", `<p class="adv-note">"Largest" can be a plurality of a small share of residents. Click to colour the map by tradition.</p>`);
@@ -153,36 +153,36 @@ export async function mount(ctx) {
       });
     }
     drawFaith();
-    fBody.insertAdjacentHTML("beforeend", `<p class="adv-note">State figures are population-weighted means of county rates (≈). Adherents are counted where congregations meet, so a county can pass 100.</p>`);
+    fBody.insertAdjacentHTML("beforeend", `<p class="adv-note">State figures are population-weighted means of district rates (≈). Adherents are counted where congregations meet, so a district can pass 100.</p>`);
   }
 
   // --- amenities ------------------------------------------------------------------------------------------------
   let amenHist = null, amenTable = null;
-  if (counties && lensAmen) {
+  if (districts && lensAmen) {
     const aBody = section(el, { title: "Amenities and wellbeing", kicker: "CDC PLACES" });
     aBody.insertAdjacentHTML("beforeend", `<p class="adv-callout adv-caveat">${esc(lensAmen.note || "")}</p><p class="adv-note">${esc(lensAmen.description || "")}</p>`);
-    const rows = counties.rows.filter((r) => fin(r.v.amenities));
+    const rows = districts.rows.filter((r) => fin(r.v.amenities));
     const aColor = colorScale({ type: "seq", domain: lensAmen.domain || [85, 120], ramp: lensAmen.ramp });
     amenHist = histogram(aBody, {
       values: rows.map((r) => ({ key: r.key, v: r.v.amenities })), bins: 30, domain: lensAmen.domain ? [lensAmen.domain[0] - 10, lensAmen.domain[1] + 10] : undefined,
-      fmt: (v) => v.toFixed(0), unitLabel: "counties", label: "Histogram of county Amenities index",
-      colorOf: (v) => aColor(v), markers: [{ v: 100, label: "average county" }],
-      onHover: (bin) => link.hover(bin ? rowsHighlight(counties, bin.keys.map((k) => counties.byKey.get(k)), { dim: true }) : null),
+      fmt: (v) => v.toFixed(0), unitLabel: "districts", label: "Histogram of district Amenities index",
+      colorOf: (v) => aColor(v), markers: [{ v: 100, label: "average district" }],
+      onHover: (bin) => link.hover(bin ? rowsHighlight(districts, bin.keys.map((k) => districts.byKey.get(k)), { dim: true }) : null),
     });
     amenTable = createTable(aBody, {
-      caption: "Counties by Amenities", rank: true, maxHeight: 240, search: "Search counties",
+      caption: "Districts by Amenities", rank: true, maxHeight: 240, search: "Search districts",
       rows: rows.filter((r) => (r.v.population || 0) >= 50000),
       columns: [
-        { key: "name", label: "County", align: "l", width: "minmax(0,1.6fr)", value: (r) => r.name, html: (r) => `${esc(r.name)} <span class="sub">${esc(r.sub)}</span>` },
+        { key: "name", label: "District", align: "l", width: "minmax(0,1.6fr)", value: (r) => r.name, html: (r) => `${esc(r.name)} <span class="sub">${esc(r.sub)}</span>` },
         { key: "amenities", label: "Index", value: (r) => r.v.amenities, text: (r) => r.v.amenities.toFixed(1), bar: { max: 130, color: "rgba(126,207,142,.3)" } },
         { key: "mhlth", label: "Distress", short: "Mental distress", value: (r) => r.v.mhlth, text: (r) => pct(r.v.mhlth), title: "Adults with 14+ poor mental-health days a month" },
         { key: "loneliness", label: "Lonely", value: (r) => r.v.loneliness, text: (r) => pct(r.v.loneliness), title: "Adults who feel lonely at least sometimes (not published for some states)", hideBelow: 400 },
       ],
       sort: { key: "amenities", dir: "desc" },
-      onHover: (r) => link.hover(r ? rowsHighlight(counties, [r]) : null),
-      onClick: (r) => counties.focus(r),
+      onHover: (r) => link.hover(r ? rowsHighlight(districts, [r]) : null),
+      onClick: (r) => districts.focus(r),
     });
-    aBody.insertAdjacentHTML("beforeend", `<p class="adv-note">Counties of 50,000+ people. Kentucky and Pennsylvania have no PLACES data in this release and are left blank, never filled in.</p>`);
+    aBody.insertAdjacentHTML("beforeend", `<p class="adv-note">Districts of 50,000+ people. Kentucky and Pennsylvania have no PLACES data in this release and are left blank, never filled in.</p>`);
   }
 
   // --- disasters (lazy) -----------------------------------------------------------------------------------------
@@ -194,7 +194,7 @@ export async function mount(ctx) {
     srcEl.innerHTML = sourcesHtml(data, [...(won?.sources || []), "usrc_2020", "cdc_places", ...(dis?.sources || ["fema_declarations", "noaa_billions"])], [
       `Faith: ${esc(lensFaith?.note || "counts adherents of congregations where they worship, not residents' beliefs.")}`,
       `Amenities: ${esc(lensAmen?.note || "model-based estimates, not a happiness survey.")}`,
-      "A FEMA declaration is an administrative act that unlocks federal aid, not a measure of damage; Connecticut's planning regions count a disaster declared for any old county they overlap, which can overstate them.",
+      "A FEMA declaration is an administrative act that unlocks federal aid, not a measure of damage; Connecticut's planning regions count a disaster declared for any old district they overlap, which can overstate them.",
       "NOAA billion-dollar events span several states: a state's cost is its share of the events that touched it, and state figures must not be added up.",
       "Park visits are counted differently by unit type, so parks are ranked only within their own rule. Landmarks are an editorial choice.",
       "University R&D includes medical schools; a few universities report together with their medical centre.",
@@ -215,19 +215,19 @@ export async function mount(ctx) {
     dSec.innerHTML = "";
     const fema = D.fema || {}, noaa = D.noaa || {};
     dSec.insertAdjacentHTML("beforeend", `<p class="adv-callout adv-caveat">A declaration is an administrative act that unlocks federal aid, not a measure of damage.</p><p class="adv-note">${esc(fema.rule || "")}</p>`);
-    // County rows by geoid.
-    const cols = fema.counties?.columns || [];
+    // District rows by geoid.
+    const cols = fema.districts?.columns || [];
     const ci = Object.fromEntries(cols.map((k, j) => [k, j]));
-    const cRows = new Map((fema.counties?.rows || []).map((r) => [r[ci.geoid], r]));
+    const cRows = new Map((fema.districts?.rows || []).map((r) => [r[ci.geoid], r]));
     const types = fema.types || [];
     const nat = {};
     for (const s of Object.values(fema.states || {})) for (const [k, v] of Object.entries(s.by_type || {})) nat[k] = (nat[k] || 0) + (v || 0);
     const natTotal = Object.values(fema.states || {}).reduce((a, s) => a + (s.total || 0), 0);
     dSec.insertAdjacentHTML("beforeend", `<h4 class="adv-h4">${int(natTotal)} major-disaster declarations since ${esc((fema.window || [])[0]?.slice(0, 4) || "2000")}, by type (all states and territories)</h4>`);
-    const typeCounties = (id) => counties ? counties.rows.filter((r) => { const x = cRows.get(r.key); return x && x[ci[id]] > 0; }) : [];
+    const typeCounties = (id) => districts ? districts.rows.filter((r) => { const x = cRows.get(r.key); return x && x[ci[id]] > 0; }) : [];
     shareBar(dSec, {
       parts: types.map((t) => ({ key: t.id, label: t.name, value: nat[t.id] || 0, color: DIS_COLOR[t.id] || "#999", text: int(nat[t.id] || 0) })),
-      onHover: (p) => link.hover(p ? rowsHighlight(counties, typeCounties(p.key), { dim: true, label: `Counties with a ${p.label.toLowerCase()} declaration` }) : null),
+      onHover: (p) => link.hover(p ? rowsHighlight(districts, typeCounties(p.key), { dim: true, label: `Districts with a ${p.label.toLowerCase()} declaration` }) : null),
       onClick: () => picker.set("dis"),
     });
 
@@ -254,21 +254,21 @@ export async function mount(ctx) {
     });
     dSec.insertAdjacentHTML("beforeend", `<p class="adv-note">${esc(noaa.rule || "")}${noaa.final ? " NOAA's final release: the series is no longer updated." : ""}</p>`);
 
-    // Counties with the most declarations.
-    if (counties) {
-      dSec.insertAdjacentHTML("beforeend", `<h4 class="adv-h4">Most-declared counties</h4>`);
-      const rows = counties.rows.filter((r) => cRows.has(r.key)).map((r) => ({ ...r, dx: cRows.get(r.key) }));
+    // Districts with the most declarations.
+    if (districts) {
+      dSec.insertAdjacentHTML("beforeend", `<h4 class="adv-h4">Most-declared districts</h4>`);
+      const rows = districts.rows.filter((r) => cRows.has(r.key)).map((r) => ({ ...r, dx: cRows.get(r.key) }));
       dCounty = createTable(dSec, {
-        caption: "Counties by disaster declarations", rank: true, maxHeight: 240, search: "Search counties", rows,
+        caption: "Districts by disaster declarations", rank: true, maxHeight: 240, search: "Search districts", rows,
         columns: [
-          { key: "name", label: "County", align: "l", width: "minmax(0,1.6fr)", value: (r) => r.name, html: (r) => `${esc(r.name)} <span class="sub">${esc(r.sub)}</span>` },
+          { key: "name", label: "District", align: "l", width: "minmax(0,1.6fr)", value: (r) => r.name, html: (r) => `${esc(r.name)} <span class="sub">${esc(r.sub)}</span>` },
           { key: "total", label: "Declared", value: (r) => r.dx[ci.total], text: (r) => int(r.dx[ci.total]), bar: { max: Math.max(...rows.map((r) => r.dx[ci.total] || 0), 1), color: "rgba(207,106,74,.3)" } },
           { key: "top", label: "Mostly", align: "l", width: "minmax(0,1fr)", hideBelow: 380, value: (r) => topType(r.dx), text: (r) => types.find((t) => t.id === topType(r.dx))?.name.split(/[ ,&]/)[0] || "–" },
           { key: "last", label: "Last", align: "l", width: "78px", value: (r) => r.dx[ci.last_date], text: (r) => r.dx[ci.last_date] || "–" },
         ],
         sort: { key: "total", dir: "desc" },
-        onHover: (r) => link.hover(r ? rowsHighlight(counties, [counties.byKey.get(r.key)]) : null),
-        onClick: (r) => counties.focus(counties.byKey.get(r.key)),
+        onHover: (r) => link.hover(r ? rowsHighlight(districts, [districts.byKey.get(r.key)]) : null),
+        onClick: (r) => districts.focus(districts.byKey.get(r.key)),
       });
       function topType(x) {
         let best = null, bv = 0;
@@ -288,18 +288,18 @@ export async function mount(ctx) {
           { key: "date", label: "Date", align: "l", width: "78px", value: (r) => r.date, text: (r) => r.date },
           { key: "state", label: "State", align: "l", width: "38px", value: (r) => r.state, text: (r) => r.state },
           { key: "type", label: "What", align: "l", width: "minmax(0,1.6fr)", value: (r) => r.title, html: (r) => `<i class="dot" style="background:${DIS_COLOR[r.type] || "#999"}"></i>${esc(titleCase(r.title))}`, tip: (r) => `DR-${r.disaster}: ${r.incident_type} · ${titleCase(r.title)}` },
-          { key: "areas", label: "Areas", value: (r) => r.areas, text: (r) => (r.statewide ? "statewide" : int(r.areas)), title: "FEMA's designated areas (counties and tribal areas, including ones off the map)" },
+          { key: "areas", label: "Areas", value: (r) => r.areas, text: (r) => (r.statewide ? "statewide" : int(r.areas)), title: "FEMA's designated areas (districts and tribal areas, including ones off the map)" },
         ],
         sort: { key: "date", dir: "desc" },
         onHover: (r) => {
           if (!r) return link.hover(null);
-          const rows = counties ? (r.counties || []).map((g) => counties.byKey.get(g)).filter(Boolean) : [];
+          const rows = districts ? (r.districts || []).map((g) => districts.byKey.get(g)).filter(Boolean) : [];
           const i = stLevel.byKey.get(r.state)?.ref;
-          link.hover(rows.length ? rowsHighlight(counties, rows, { dim: true, label: `${titleCase(r.title)}, ${r.state}` }) : i != null ? { states: new Set([i]), dimOthers: true, label: r.state } : null);
+          link.hover(rows.length ? rowsHighlight(districts, rows, { dim: true, label: `${titleCase(r.title)}, ${r.state}` }) : i != null ? { states: new Set([i]), dimOthers: true, label: r.state } : null);
         },
         onClick: (r) => {
-          const rows = counties ? (r.counties || []).map((g) => counties.byKey.get(g)).filter(Boolean) : [];
-          const b = rows.length ? app.highlightBounds(counties.highlight(rows)) : null;
+          const rows = districts ? (r.districts || []).map((g) => districts.byKey.get(g)).filter(Boolean) : [];
+          const b = rows.length ? app.highlightBounds(districts.highlight(rows)) : null;
           if (b) frameBox(app, b, { pad: 50, maxScale: 2.6 });
         },
       });
@@ -323,7 +323,7 @@ export async function mount(ctx) {
       const sr = owner >= 0 ? stLevel.rows[owner] : null;
       faithStates?.setHot(sr ? sr.key : null);
       dState?.setHot(sr ? sr.key : null, false);
-      const c = h.cell >= 0 && counties ? counties.rowAtCell(h.cell) : null;
+      const c = h.cell >= 0 && districts ? districts.rowAtCell(h.cell) : null;
       amenHist?.setHot(c && amenHist.binOf ? amenHist.binOf(c.v.amenities)?.i ?? null : null);
       amenTable?.setHot(c ? c.key : null, false);
       dCounty?.setHot(c ? c.key : null, false);

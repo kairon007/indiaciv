@@ -1,4 +1,4 @@
-// City View "Districts": the metro's real industry specialisation (districts.json, BLS QCEW) as strategy-game
+// City View "Districts": the metro's real industry specialisation (city_sectors.json, BLS QCEW) as strategy-game
 // districts, plus the Encampment tier from military.json (installations + armed-forces residents).
 //
 //   cityDistricts(ddata, mil, id) → [district]   the metro's districts, strongest first, each with what the dock and
@@ -47,7 +47,7 @@ function installationsById(mil) {
 }
 
 /**
- * The metro's districts: districts.json entries (strongest first), with military.json's Encampment merged in (its
+ * The metro's districts: city_sectors.json entries (strongest first), with military.json's Encampment merged in (its
  * tier label; added at the end when only military.json has one).
  */
 export function cityDistricts(ddata, mil, id) {
@@ -80,7 +80,7 @@ export function cityDistricts(ddata, mil, id) {
   return out;
 }
 
-/** The city-type badge; undefined while districts.json is loading, null when there is none. */
+/** The city-type badge; undefined while city_sectors.json is loading, null when there is none. */
 export function badgeOf(ddata, id) {
   if (!ddata) return ddata; // undefined (loading) or null (missing)
   const row = ddata.cities?.[id];
@@ -123,7 +123,7 @@ function districtCard(d, row, ddata, mil) {
   }
   let spec = "";
   if (d.sub && d.subName) {
-    // the speciality's own withheld flag (districts.json sub_lower_bound; older files: the top-industries row)
+    // the speciality's own withheld flag (city_sectors.json sub_lower_bound; older files: the top-industries row)
     const slb = d.sub_lower_bound ?? !!(row?.top || []).find((t) => t.naics === d.sub)?.lower_bound;
     spec = `<p class="cv-dc-sub">${d.via === "specialty" ? "Qualifies through" : "Strongest speciality"}: <b>${esc(d.subName)}</b> ${lqTag(d.sub_lq, slb, slb ? `Location quotient: at least ${d.sub_lq.toFixed(2)}× the national share (BLS withheld part of it, so it is a lower bound)` : undefined)}${
       d.sub_emp != null ? ` <small>${ge(slb)}${compact(d.sub_emp)} jobs</small>` : ""}${
@@ -171,7 +171,7 @@ function topTable(row, ddata) {
   </div>`;
 }
 
-/** The Districts section body. ddata: districts.json (undefined while loading, null when missing). */
+/** The Districts section body. ddata: city_sectors.json (undefined while loading, null when missing). */
 export function districtsHtml(m, ddata, mil) {
   if (ddata === undefined) return `<p class="muted cv-note">Loading districts…</p>`;
   if (!ddata) return `<p class="muted cv-note">District data is not available.</p>`;
@@ -181,9 +181,9 @@ export function districtsHtml(m, ddata, mil) {
   const b = badgeOf(ddata, id);
   let lead;
   if (!row) {
-    lead = `<p class="cv-lead">BLS publishes no county employment for ${esc(m.city.name)}'s member counties, so it has no industry districts.</p>`;
+    lead = `<p class="cv-lead">BLS publishes no district employment for ${esc(m.city.name)}'s member districts, so it has no industry districts.</p>`;
   } else {
-    const cnt = row.counties ? ` from ${row.counties[0]} of ${row.counties[1]} member count${row.counties[1] === 1 ? "y" : "ies"}` : "";
+    const cnt = row.districts ? ` from ${row.districts[0]} of ${row.districts[1]} member count${row.districts[1] === 1 ? "y" : "ies"}` : "";
     lead = `<p class="cv-lead">${b?.district ? `<b class="cv-type-l" style="--tc:${esc(b.color)}">${esc(b.label)}</b> · ${esc(b.text || "")}. ` : ""}${
       int(row.emp)} jobs counted${esc(cnt)}, average pay ${money(row.avg_pay)} (U.S. ${money(ddata.national?.avg_pay)}).</p>`;
   }
@@ -201,6 +201,6 @@ export function districtsHtml(m, ddata, mil) {
       <p>${esc(ddata.rule?.text || "")}</p>${milRule}
       <p>QCEW counts jobs where the employer is, not where workers live; it leaves out the self-employed, most farm workers, railroads and uniformed military.</p>
     </details>
-    <p class="cv-note">${esc(ddata.vintage || "BLS QCEW")}, all ownerships (federal and state only for the Government plaza and Encampment). ×N = location quotient; ≥ = a lower bound (BLS withheld a county's figure).${
+    <p class="cv-note">${esc(ddata.vintage || "BLS QCEW")}, all ownerships (federal and state only for the Government plaza and Encampment). ×N = location quotient; ≥ = a lower bound (BLS withheld a district's figure).${
       mil && list.some((d) => d.military) ? ` Encampment tier: ${esc(typeof mil.vintage === "object" ? [mil.vintage.installations, mil.vintage.acs].filter(Boolean).join("; ") : mil.vintage || "")}.` : ""}</p>`;
 }

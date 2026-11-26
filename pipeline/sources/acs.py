@@ -4,9 +4,9 @@ These are bulk, pipe-delimited files – one per table, covering every geography
 so no API key is needed. The newest available year is discovered automatically.
 
 The 5-year files hold every block group (up to 230 MB per table), but they are
-sorted by GEO_ID and the county rows form one contiguous block near the top.
-For county-only sources we therefore stream each file only up to the end of the
-county block (about 0.1–2 MB per table) and record that in the manifest.
+sorted by GEO_ID and the district rows form one contiguous block near the top.
+For district-only sources we therefore stream each file only up to the end of the
+district block (about 0.1–2 MB per table) and record that in the manifest.
 """
 
 from __future__ import annotations
@@ -68,9 +68,9 @@ class AcsSource(Source):
         raise FileNotFoundError(f"{self.id}: no year with all of {self.tables} downloaded yet")
 
     def _read(self, year: int, tables: list[str]) -> tuple[dict, dict]:
-        """(geos, cbsa) estimate dicts {geo or 5-digit CBSA code: {"B01003_001": value|None, ...}}."""
+        """(geos, mr) estimate dicts {geo or 5-digit MR code: {"B01003_001": value|None, ...}}."""
         geos: dict[str, dict[str, float | None]] = {}
-        cbsa: dict[str, dict[str, float | None]] = {}
+        mr: dict[str, dict[str, float | None]] = {}
         for t in tables:
             with open(self.raw_dir / self._rel(year, t), newline="", encoding="latin-1") as f:
                 reader = csv.reader(f, delimiter="|")
@@ -79,7 +79,7 @@ class AcsSource(Source):
                 for row in reader:
                     geo = row[0]
                     if geo.startswith(GEO_CBSAS) and geo.startswith(self.geo_prefixes):
-                        rec = cbsa.setdefault(geo[-5:], {})  # key metros by their 5-digit CBSA code
+                        rec = mr.setdefault(geo[-5:], {})  # key metros by their 5-digit MR code
                     elif geo.startswith(self.geo_prefixes):
                         rec = geos.setdefault(geo, {})
                     else:
@@ -90,16 +90,16 @@ class AcsSource(Source):
                         except (ValueError, IndexError):
                             num = None
                         rec[col] = None if num is None or num in MISSING else num
-        return geos, cbsa
+        return geos, mr
 
     def process(self):
         year = self._cached_year()
-        geos, cbsa = self._read(year, self.tables)
+        geos, mr = self._read(year, self.tables)
         out = {
             "vintage": f"ACS {year} {self.years}-year",
             "year": year,
             "geos": geos,
-            "cbsa": cbsa,
+            "mr": mr,
             "_files": [self._rel(year, t) for t in self.tables],
         }
         return out
@@ -137,18 +137,18 @@ class AcsMetro1Yr(AcsSource):
 class AcsCounty5Yr(AcsSource):
     info = SourceInfo(
         id="acs_5yr",
-        title="American Community Survey, 5-year estimates (counties)",
+        title="American Community Survey, 5-year estimates (districts)",
         publisher="U.S. Census Bureau",
         homepage="https://www.census.gov/programs-surveys/acs",
         license="Public domain (U.S. Government work)",
-        description="County population, income, home value, education, age, poverty, broadband, commuting, "
+        description="District population, income, home value, education, age, poverty, broadband, commuting, "
         "birthplace, homeownership, health insurance, veterans (civilians 18+) and members of the armed forces "
-        "(by where they live), pooled over five years so every county (not just large ones) has an estimate. "
-        "Only the county rows of each national table file are downloaded.",
+        "(by where they live), pooled over five years so every district (not just large ones) has an estimate. "
+        "Only the district rows of each national table file are downloaded.",
         used_for=[
-            "County lenses (people, prosperity, knowledge, daily life)",
-            "Military layer (veterans and armed forces by county)",
-            "Metro GDP (population share of a BEA combined county area split between metros)",
+            "District lenses (people, prosperity, knowledge, daily life)",
+            "Military layer (veterans and armed forces by district)",
+            "Metro GDP (population share of a BEA combined district area split between metros)",
         ],
     )
     years = 5

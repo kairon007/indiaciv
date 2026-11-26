@@ -5,13 +5,13 @@
 //   * URL: #city=<id>&view=city round-trips (the "view" hash key); Back leaves the view.
 //   * Map: the metro footprint is outlined in its state colour with a glow, the rest is dimmed; each hex shows
 //     estimated residents and its main land use; the metro's resource sites are labelled; its real districts
-//     (districts.json, BLS QCEW, plus military.json's Encampment) stand on nearby hexes at schematic positions.
+//     (city_sectors.json, BLS QCEW, plus military.json's Encampment) stand on nearby hexes at schematic positions.
 //   * Screen: a right-hand dock (a bottom sheet on phones), see screen.js.
-//   * Banners: zoomed in, the banners that show their yield row also carry the city-type badge (districts.json),
-//     handed to render/banners.js as app.state.cityBadges; districts.json loads the first time the map is zoomed in
+//   * Banners: zoomed in, the banners that show their yield row also carry the city-type badge (city_sectors.json),
+//     handed to render/banners.js as app.state.cityBadges; city_sectors.json loads the first time the map is zoomed in
 //     that far (or a City View opens).
 import { buildModel, placeDistricts } from "./model.js";
-import { badgeOf } from "./districts.js";
+import { badgeOf } from "./city_sectors.js";
 import { createMapLayer } from "./mapLayer.js";
 import { createBannerFocus } from "./bannerFocus.js";
 import { render, goToSection } from "./screen.js";
@@ -400,7 +400,7 @@ export async function install(app) {
       return true;
     }
     const m = cv.model;
-    if (e.resource && m && e.resource.cbsa === m.city.id) {
+    if (e.resource && m && e.resource.mr === m.city.id) {
       const s = m.sites.find((x) => x.item === e.resource);
       if (s) {
         cv.pinned = s.item.cell ?? -1;
@@ -451,7 +451,7 @@ export async function install(app) {
 
   // --- city-type badges on the map banners ------------------------------------------------------------------------
   // render/banners.js draws a badge on banners that show their yield row (zoomed in) when app.state.cityBadges
-  // (Map id → {label, color}) has one. districts.json is big, so it loads only once the map is zoomed in that far.
+  // (Map id → {label, color}) has one. city_sectors.json is big, so it loads only once the map is zoomed in that far.
   const BADGE_RPX = 24; // banners.js shows yield rows above this hex radius
   function setBadges(dd) {
     if (!dd?.cities) return;

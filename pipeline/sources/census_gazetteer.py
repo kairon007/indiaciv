@@ -1,4 +1,4 @@
-"""Census Gazetteer: names, land areas and internal points of CBSAs, counties and places."""
+"""Census Gazetteer: names, land areas and internal points of CBSAs, districts and places."""
 
 import csv
 import io
@@ -13,16 +13,16 @@ BASE = f"https://www2.census.gov/geo/docs/maps-data/data/gazetteer/{YEAR}_Gazett
 class CensusGazetteer(Source):
     info = SourceInfo(
         id="census_gazetteer",
-        title="Gazetteer Files (metro areas, counties, places)",
+        title="Gazetteer Files (metro areas, districts, places)",
         publisher="U.S. Census Bureau",
         homepage="https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.html",
         license="Public domain (U.S. Government work)",
-        description="Names, land areas and coordinates of metro areas, counties and cities. "
+        description="Names, land areas and coordinates of metro areas, districts and cities. "
         "Cities are placed at their principal city.",
-        used_for=["City locations", "County land area (density)"],
+        used_for=["City locations", "District land area (density)"],
     )
 
-    FILES = {"cbsa": "cbsa_national", "counties": "counties_national", "places": "place_national"}
+    FILES = {"mr": "cbsa_national", "districts": "counties_national", "places": "place_national"}
 
     def fetch(self, force=False):
         for name in self.FILES.values():
@@ -42,16 +42,16 @@ class CensusGazetteer(Source):
             yield dict(zip(header, (v.strip() for v in row)))
 
     def process(self):
-        cbsa = {
+        mr = {
             r["GEOID"]: {
                 "name": r["NAME"],
                 "metro": r["CBSA_TYPE"] == "1",
                 "lat": float(r["INTPTLAT"]),
                 "lon": float(r["INTPTLONG"]),
             }
-            for r in self._rows(self.FILES["cbsa"])
+            for r in self._rows(self.FILES["mr"])
         }
-        counties = {
+        districts = {
             r["GEOID"]: {
                 "name": r["NAME"],
                 "usps": r["USPS"],
@@ -59,11 +59,11 @@ class CensusGazetteer(Source):
                 "lon": float(r["INTPTLONG"]),
                 "aland_km2": round(int(r["ALAND"]) / 1e6, 2),
             }
-            for r in self._rows(self.FILES["counties"])
+            for r in self._rows(self.FILES["districts"])
         }
         places = [
             {
-                "geoid": r["GEOID"],
+                "district_code": r["GEOID"],
                 "usps": r["USPS"],
                 "name": r["NAME"],
                 "lat": float(r["INTPTLAT"]),
@@ -74,8 +74,8 @@ class CensusGazetteer(Source):
         ]
         return {
             "vintage": f"{YEAR} Gazetteer",
-            "cbsa": cbsa,
-            "counties": counties,
+            "mr": mr,
+            "districts": districts,
             "places": places,
             "_files": [f"{YEAR}_Gaz_{name}.zip" for name in self.FILES.values()],
         }

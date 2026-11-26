@@ -75,19 +75,19 @@ export function scienceLens(data) {
 }
 
 /**
- * A county column as a map lens (each hex takes the value of the county at its centre). For counties.json columns
+ * A district column as a map lens (each hex takes the value of the district at its centre). For districts.json columns
  * that have no lens in lenses.json (e.g. armed-forces share). opts: {name, ramp, format, unit, description, source,
  * emoji, icon, group, domain?}
  */
 export function countyLens(data, key, opts = {}) {
-  return memo(data, `county-${key}`, () => {
-    const lv = data.levels.counties;
+  return memo(data, `district-${key}`, () => {
+    const lv = data.levels.districts;
     const n = data.app.w.grid.size;
     const values = new Array(n).fill(null);
     if (lv) for (let i = 0; i < n; i++) { const r = lv.rowAtCell(i); const v = r ? r.v[key] : null; if (fin(v)) values[i] = v; }
     const f = lv?.field(key);
     return {
-      id: `adv-county-${key}`, group: opts.group || "people", name: opts.name || f?.label || key,
+      id: `adv-district-${key}`, group: opts.group || "people", name: opts.name || f?.label || key,
       icon: opts.icon || "layers", emoji: opts.emoji || "🗺️", unit: opts.unit || f?.unit || "", format: opts.format || f?.format || "float",
       scale: "linear", domain: opts.domain || robust(lv ? lv.rows.map((r) => r.v[key]) : []), ramp: opts.ramp || SCIENCE_RAMP,
       higher_is: f?.higher_is || "neutral", source: opts.source || f?.source || "", description: opts.description || f?.description || "",

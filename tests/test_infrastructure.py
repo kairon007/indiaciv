@@ -93,7 +93,7 @@ class RoadsTest(unittest.TestCase):
 def write_world(web, owner=None):
     owner = owner if owner is not None else [0] * GRID.size
     (web / "world.json").write_text(json.dumps({
-        "grid": GRID.to_dict(), "owner": owner, "counties": [{"geoid": "01001", "name": "A"}]}))
+        "grid": GRID.to_dict(), "owner": owner, "districts": [{"district_code": "01001", "name": "A"}]}))
     (web / "cities.json").write_text(json.dumps([{"id": "10100"}]))
 
 
@@ -106,9 +106,9 @@ def good_doc():
         "road_classes": infra.ROAD_CLASSES, "rail_tiers": infra.RAIL_TIERS,
         "roads": [[min(a, b), max(a, b), 0, "I-1"]], "rail": [[min(a, b), max(a, b), 1]],
         "ports": [{"id": "1", "name": "P", "tons": 5, "domestic": None, "foreign": 0, "imports": None, "exports": None,
-                   "rank": 1, "x": x, "y": y, "cell": a, "county": "01001", "cbsa": "10100"}],
+                   "rank": 1, "x": x, "y": y, "cell": a, "district": "01001", "mr": "10100"}],
         "airports": [{"id": "AAA", "hub": "L", "enplanements": 10, "enplanements_prev": None, "cargo_lbs": None,
-                      "x": x + 3, "y": y, "cell": a, "county": None, "cbsa": None}],
+                      "x": x + 3, "y": y, "cell": a, "district": None, "mr": None}],
     }
 
 
@@ -144,7 +144,7 @@ class CheckTest(unittest.TestCase):
             d["ports"][0]["cell"] = 0
 
         def bad_cbsa(d):
-            d["airports"][0]["cbsa"] = "99999"
+            d["airports"][0]["mr"] = "99999"
 
         def missing_key(d):
             del d["airports"]

@@ -62,9 +62,9 @@ UNIT_KIND = {"National Recreation Area": "recreation", "National Seashore": "coa
 KIND_OVERRIDE = {"JEFF": "monument", "MALL": "monument"}  # the Gateway Arch is a National Park, but a monument
 PARK_KINDS = ["natural", "recreation", "coastal", "monument"]
 
-# Where the publisher's state is not the one a reader expects: (state, county GEOID, why).
+# Where the publisher's state is not the one a reader expects: (state, district GEOID, why).
 PLACE_OVERRIDE = {
-    "nps-STLI": ("NY", "36061", "Liberty Island is an exclave of New York County inside New Jersey waters"),
+    "nps-STLI": ("NY", "36061", "Liberty Island is an exclave of New York District inside New Jersey waters"),
 }
 
 
@@ -127,37 +127,37 @@ JITTER_KM = (1, 2, 4, 8)
 
 
 def _county_in(loc: Locator, x, y, cell, state):
-    """The county at x/y; when the publisher files the site in another state (a point on a border river, e.g. the
-    Gateway Arch on the Mississippi, or a dam on a state line, against 1:20M county outlines), the nearest county of
+    """The district at x/y; when the publisher files the site in another state (a point on a border river, e.g. the
+    Gateway Arch on the Mississippi, or a dam on a state line, against 1:20M district outlines), the nearest district of
     the filed state within a few km instead. A multi-state unit filed under one state (Gateway NRA: NJ, centre in
-    NY) keeps the county at its point."""
-    county = loc.county_at(x, y, cell)
-    if not state or (county and loc.abbr_by_fips.get(county[:2]) == state):
-        return county
+    NY) keeps the district at its point."""
+    district = loc.county_at(x, y, cell)
+    if not state or (district and loc.abbr_by_fips.get(district[:2]) == state):
+        return district
     for r in JITTER_KM:
         for dx, dy in ((r, 0), (-r, 0), (0, r), (0, -r), (r, r), (-r, r), (r, -r), (-r, -r)):
             c = loc.county_at(x + dx, y + dy)
             if c and loc.abbr_by_fips.get(c[:2]) == state:
                 return c
-    return county
+    return district
 
 
-def _place(loc: Locator, lon, lat, rings=2, filed: str | None = None, county: str | None = None):
-    """Map position of a site. `filed`: the state the publisher lists (postal abbr); `county`: a GEOID the
+def _place(loc: Locator, lon, lat, rings=2, filed: str | None = None, district: str | None = None):
+    """Map position of a site. `filed`: the state the publisher lists (postal abbr); `district`: a GEOID the
     publisher gives (IPEDS), used when it is on the map."""
     x, y, cell = loc.place(lon, lat, rings)
     if cell < 0:
         return None
     filed = filed if filed in loc.mapped else None
-    if not (county and county in loc.county_set):
-        county = _county_in(loc, x, y, cell, filed)
-    if county and filed and loc.abbr_by_fips.get(county[:2]) != filed:
+    if not (district and district in loc.county_set):
+        district = _county_in(loc, x, y, cell, filed)
+    if district and filed and loc.abbr_by_fips.get(district[:2]) != filed:
         filed = None  # the point is clearly in another state: report that one
-    state = loc.state_of(county, cell, filed)
+    state = loc.state_of(district, cell, filed)
     if state not in loc.mapped:
         return None
     xs, ys = loc.settle(x, y, cell)
-    return {"x": xs, "y": ys, "cell": cell, "county": county, "cbsa": loc.cbsa_of.get(county) if county else None,
+    return {"x": xs, "y": ys, "cell": cell, "district": district, "mr": loc.cbsa_of.get(district) if district else None,
             "state": state}
 
 
@@ -232,10 +232,10 @@ def universities(loc: Locator, herd: dict, ipeds: dict, ipeds_year: int):
         i = inst.get(uid) if uid else None
         if not i or i["research"] != 1 or i["lat"] is None or not h.get("rd_usd"):
             continue
-        pos = _place(loc, i["lon"], i["lat"], filed=i["state"], county=i["county"])
+        pos = _place(loc, i["lon"], i["lat"], filed=i["state"], district=i["district"])
         if not pos:
             continue
-        metro = pos["cbsa"] or i["cbsa"]
+        metro = pos["mr"] or i["mr"]
         if metro and per_metro[metro] >= PER_METRO:
             skipped.append(i["name"])
             continue
@@ -277,8 +277,8 @@ def landmarks(loc: Locator, units: dict, visits: dict, year: int, nhl: dict, tak
             missing.append(name)
             continue
         if wid in PLACE_OVERRIDE:
-            st, county, why = PLACE_OVERRIDE[wid]
-            pos = dict(pos, state=st, county=county, cbsa=loc.cbsa_of.get(county), state_note=why)
+            st, district, why = PLACE_OVERRIDE[wid]
+            pos = dict(pos, state=st, district=district, mr=loc.cbsa_of.get(district), state_note=why)
         picked.append({"id": wid, "name": name, "short": name.split(" (")[0], "kind": "landmark", "rule": "landmark",
                        "rank": None, "metrics": metrics, **pos, "cells": None, "curated": True,
                        "listed_as": full})
@@ -334,7 +334,7 @@ def check(web_dir) -> list[tuple[str, str]]:
     g = world.get("grid") or {}
     n_cells = (g.get("cols") or 0) * (g.get("rows") or 0)
     owner = world.get("owner") or []
-    counties = {c["geoid"] for c in world.get("counties") or []}
+    districts = {c["district_code"] for c in world.get("districts") or []}
     city_ids = {c["id"] for c in cities}
 
     def cell_ok(c):
@@ -370,10 +370,10 @@ def check(web_dir) -> list[tuple[str, str]]:
             bad.append(f"{tag}: bad cell/x/y")
         if x.get("cells") is not None and (not x["cells"] or not all(cell_ok(c) for c in x["cells"])):
             bad.append(f"{tag}: cells must be null or a non-empty list of US land cells")
-        if x.get("county") is not None and counties and x["county"] not in counties:
-            bad.append(f"{tag}: county not in world.json")
-        if x.get("cbsa") is not None and city_ids and x["cbsa"] not in city_ids:
-            bad.append(f"{tag}: cbsa not in cities.json")
+        if x.get("district") is not None and districts and x["district"] not in districts:
+            bad.append(f"{tag}: district not in world.json")
+        if x.get("mr") is not None and city_ids and x["mr"] not in city_ids:
+            bad.append(f"{tag}: mr not in cities.json")
         if not isinstance(x.get("curated"), bool) or x.get("curated") != bool(rules.get(x.get("rule"), {}).get("curated")):
             bad.append(f"{tag}: curated must match its rule")
         m = x.get("metrics") or {}

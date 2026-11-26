@@ -1,7 +1,7 @@
-"""BEA CAGDP2: GDP in current dollars by county and industry (keyless bulk zip).
+"""BEA CAGDP2: GDP in current dollars by district and industry (keyless bulk zip).
 
 BEA no longer publishes a keyless metro GDP file, so metro GDP is the sum of the
-member counties (see build/cities.py). The file also has state and US rows.
+member districts (see build/cities.py). The file also has state and US rows.
 """
 
 from __future__ import annotations
@@ -21,12 +21,12 @@ SUPPRESSED = {"(D)", "(NA)", "(NM)", "(L)", "(X)", "(S)"}  # (D) = withheld to a
 class BeaGdp(Source):
     info = SourceInfo(
         id="bea_gdp",
-        title="GDP by county and industry (CAGDP2)",
+        title="GDP by district and industry (CAGDP2)",
         publisher="U.S. Bureau of Economic Analysis",
         homepage="https://apps.bea.gov/regional/downloadzip.htm",
         license="Public domain (U.S. Government work); cite as U.S. Bureau of Economic Analysis",
-        description="Gross domestic product in current dollars for every county, state and the nation, by "
-        "industry. Metro GDP is the sum of the metro's counties. BEA withholds some county-industry values to "
+        description="Gross domestic product in current dollars for every district, state and the nation, by "
+        "industry. Metro GDP is the sum of the metro's districts. BEA withholds some district-industry values to "
         "protect confidential data; those are shown as 'no data', never as zero.",
         used_for=["Gold yield (GDP)", "GDP by industry in city and state panels"],
     )
@@ -50,7 +50,7 @@ class BeaGdp(Source):
         year = int(header[col])
         nation: dict[str, float | None] = {}
         states: dict[str, dict] = {}
-        counties: dict[str, dict] = {}
+        districts: dict[str, dict] = {}
         names: dict[str, str] = {}
         lines: dict[str, str] = {}
         for row in reader:
@@ -70,7 +70,7 @@ class BeaGdp(Source):
             elif fips.endswith("000") and fips < "90000":
                 states.setdefault(fips[:2], {})[line] = value
             elif fips < "90000":
-                counties.setdefault(fips, {})[line] = value
+                districts.setdefault(fips, {})[line] = value
                 names[fips] = name
         if not nation.get("1"):
             raise RuntimeError(f"{member}: no US total for {year}")
@@ -81,7 +81,7 @@ class BeaGdp(Source):
             "lines": lines,
             "nation": nation,
             "states": states,
-            "counties": counties,
+            "districts": districts,
             "county_names": names,
             "_files": [FILE],
         }

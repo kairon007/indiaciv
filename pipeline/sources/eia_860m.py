@@ -124,7 +124,7 @@ class EIA860M(Source):
                 continue
             cat = fuel_category(r.get("Energy Source Code", ""), r.get("Prime Mover Code", ""))
             p = plants.setdefault(pid, {
-                "id": int(pid), "name": r["Plant Name"], "state": r["Plant State"], "county": r["County"],
+                "id": int(pid), "name": r["Plant Name"], "state": r["Plant State"], "district": r["District"],
                 "lat": round(lat, 5), "lon": round(lon, 5),
             })
             mw_by[pid][cat] += mw

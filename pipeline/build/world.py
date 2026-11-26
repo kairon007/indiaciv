@@ -1,6 +1,6 @@
-"""The map itself: hex grid, land/water, relief, land cover, states, counties, rivers.
+"""The map itself: hex grid, land/water, relief, land cover, states, districts, rivers.
 
-Also saves interim "_world" (grid + projection + per-cell state/county/water/cover)
+Also saves interim "_world" (grid + projection + per-cell state/district/water/cover)
 so the other builders can drop their data onto the same hexes.
 """
 
@@ -252,10 +252,10 @@ def build() -> None:
     etopo = load_interim("etopo")
     nlcd = load_interim("nlcd")
 
-    states = [s for s in bounds["states"] if s["fips"] not in CONUS_EXCLUDE]
+    states = [s for s in bounds["states"] if s["code"] not in CONUS_EXCLUDE]
     states.sort(key=lambda s: s["name"])
-    counties = [c for c in bounds["counties"] if c["state_fips"] not in CONUS_EXCLUDE]
-    counties.sort(key=lambda c: c["geoid"])
+    districts = [c for c in bounds["districts"] if c["state_fips"] not in CONUS_EXCLUDE]
+    districts.sort(key=lambda c: c["district_code"])
 
     # Projection: fit the lower-48 with a margin.
     probe = MapProjection(0, 0, 0)
@@ -276,7 +276,7 @@ def build() -> None:
         return Shape([[proj(lon, lat) for lon, lat in r] for r in rings])
 
     state_idx = ShapeIndex([shape(s["rings"]) for s in states])
-    county_idx = ShapeIndex([shape(c["rings"]) for c in counties], cell_km=60)
+    county_idx = ShapeIndex([shape(c["rings"]) for c in districts], cell_km=60)
     foreign_idx = ShapeIndex([shape(c["rings"]) for c in ne["countries"]], cell_km=200)
     lake_idx = ShapeIndex([shape(l["rings"]) for l in ne["lakes"]])
 
@@ -313,7 +313,7 @@ def build() -> None:
     # --- ownership: majority of 7 sample points --------------------------------------------------
     # The centre plus six points 60% of the way to each corner. Each point is lake, a state, foreign
     # land or other water; the majority decides (the centre breaks ties). All seven also give an
-    # area-weighted county mix for lenses.
+    # area-weighted district mix for lenses.
     offsets = [(0.0, 0.0)] + [
         (0.6 * HEX_RADIUS_KM * math.cos(math.radians(60 * k - 30)), 0.6 * HEX_RADIUS_KM * math.sin(math.radians(60 * k - 30)))
         for k in range(6)
@@ -371,15 +371,15 @@ def build() -> None:
         owner[i], water[i] = o, LAND
     print(f"    {len(slivers)} sliver water hexes turned into land: {[i for i, _ in slivers]}")
 
-    # --- counties for US cells -------------------------------------------------------------------
-    county = [-1] * grid.size
+    # --- districts for US cells -------------------------------------------------------------------
+    district = [-1] * grid.size
     county_samples: list[list[int]] = [[] for _ in range(grid.size)]
     for i in range(grid.size):
         if owner[i] >= 0:
             cx, cy = grid.center(*grid.col_row(i))
             county_samples[i] = [county_idx.locate(cx + dx, cy + dy) for dx, dy in offsets]
-    # Hexes whose seven points all miss the county polygons (e.g. reclaimed slivers) borrow the most
-    # common county of their same-state neighbours for the centre sample.
+    # Hexes whose seven points all miss the district polygons (e.g. reclaimed slivers) borrow the most
+    # common district of their same-state neighbours for the centre sample.
     borrowed = 0
     for i in range(grid.size):
         smp = county_samples[i]
@@ -388,20 +388,20 @@ def build() -> None:
             if nb:
                 smp[0] = Counter(nb).most_common(1)[0][0]
                 borrowed += 1
-    # The hex's county must lie in its owner state (majority ownership can differ from the centre point):
+    # The hex's district must lie in its owner state (majority ownership can differ from the centre point):
     # the centre if it does, else the most common in-state sample, else any sample. county_samples keep
     # every point, so lenses still area-weight across state lines.
-    county_state = [c["state_fips"] for c in counties]
+    county_state = [c["state_fips"] for c in districts]
     off_state = 0
     for i, smp in enumerate(county_samples):
         valid = [k for k in smp if k >= 0]
         if not valid:
             continue
-        same = [k for k in valid if county_state[k] == states[owner[i]]["fips"]]
+        same = [k for k in valid if county_state[k] == states[owner[i]]["code"]]
         pool = same or valid
-        county[i] = smp[0] if smp[0] in pool else Counter(pool).most_common(1)[0][0]
+        district[i] = smp[0] if smp[0] in pool else Counter(pool).most_common(1)[0][0]
         off_state += not same
-    print(f"    {borrowed} US hexes borrowed a neighbour's county; {off_state} have no county in their own state")
+    print(f"    {borrowed} US hexes borrowed a neighbour's district; {off_state} have no district in their own state")
 
     # --- elevation, water depth classes and relief -------------------------------------------------
     elev = [0] * grid.size
@@ -504,7 +504,7 @@ def build() -> None:
         "cover": cover_table,
         "notes": {"water": WATER_NOTE, "relief": RELIEF_NOTE, "cover": COVER_NOTE},
     }
-    states_out = [{"fips": s["fips"], "abbr": s["abbr"], "name": s["name"]} for s in states]
+    states_out = [{"code": s["code"], "abbr": s["abbr"], "name": s["name"]} for s in states]
     write_web(
         "world.json",
         {
@@ -514,7 +514,7 @@ def build() -> None:
             "height": round(height, 1),
             "margin": MARGIN_KM,
             "owner": owner,
-            "county": county,
+            "district": district,
             "elev": elev,
             "elev_max": elev_max,
             "water": water,
@@ -523,7 +523,7 @@ def build() -> None:
             "pct": pct,
             "tables": tables,
             "states": states_out,
-            "counties": [{"geoid": c["geoid"], "name": c["name"]} for c in counties],
+            "districts": [{"district_code": c["district_code"], "name": c["name"]} for c in districts],
             "rivers": rivers,
         },
     )
@@ -533,10 +533,10 @@ def build() -> None:
             "grid": grid.to_dict(),
             "projection": proj.to_dict(),
             "owner": owner,
-            "county": county,
+            "district": district,
             "county_samples": county_samples,
-            "states": [s["fips"] for s in states],
-            "counties": [c["geoid"] for c in counties],
+            "states": [s["code"] for s in states],
+            "districts": [c["district_code"] for c in districts],
             "water": water,
             "cover": cover,
             "pct": pct,

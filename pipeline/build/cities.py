@@ -3,11 +3,11 @@
 Each city keeps its true position (x, y) and gets one land cell for its banner:
 the cell under the principal city, snapped to the nearest US land cell when that
 is water or foreign, and nudged up to 2 rings away when a bigger city already
-holds it. GDP (Gold) is the sum of the metro's counties from BEA CAGDP2.
+holds it. GDP (Gold) is the sum of the metro's districts from BEA CAGDP2.
 Population growth (2021 → the ACS year) comes from the Census population estimates, which
 cover every year on today's metro borders (see growth.py).
-For the City view each city also gets its member counties, a hex footprint (cells where most
-county samples are member counties), its yearly population series, ranks among all cities and
+For the City view each city also gets its member districts, a hex footprint (cells where most
+district samples are member districts), its yearly population series, ranks among all cities and
 its 5 nearest peers by population (see docs/DATA_CONTRACTS.md).
 """
 
@@ -27,10 +27,10 @@ PRODUCES = ["cities.json", "nation.json"]
 
 NON_CONUS = {"AK", "HI", "PR"}
 CAPITAL_CBSA = "47900"  # Washington-Arlington-Alexandria, DC-VA-MD-WV
-DISPLAY_NAME = {"Boise City": "Boise"}  # official CBSA names that read oddly on a map
+DISPLAY_NAME = {"Boise City": "Boise"}  # official MR names that read oddly on a map
 HYPHENATED = {"Winston-Salem", "Wilkes-Barre", "Sedro-Woolley", "Lee's Summit", "Coeur d'Alene"}
 PLACE_SUFFIX = re.compile(
-    r" (city|town|village|borough|municipality|CDP|city and borough|urban county|"
+    r" (city|town|village|borough|municipality|CDP|city and borough|urban district|"
     r"metropolitan government|consolidated government|unified government)\b.*$"
 )
 
@@ -69,7 +69,7 @@ def principal_place(places_by_state: dict, name: str, state: str):
 
 
 def delineated_place(principals: list[dict], places_by_geoid: dict, name: str, states: list[str]):
-    """The OMB principal city that the CBSA title names first, as a Gazetteer place."""
+    """The OMB principal city that the MR title names first, as a Gazetteer place."""
     for p in principals:
         place = places_by_geoid.get(p["place_geoid"])
         if place and name_matches(PLACE_SUFFIX.sub("", p["name"]), name) and place["usps"] in states:
@@ -123,15 +123,15 @@ def free_cell(grid: HexGrid, owner, taken: set, cell: int, x: float, y: float, s
     return best[1] if best else None
 
 
-FOOTPRINT_MAJORITY = 4  # of a cell's 7 county samples
+FOOTPRINT_MAJORITY = 4  # of a cell's 7 district samples
 PEERS = 5
 RANK_KEYS = ["population", "gdp", "gdp_per_capita", "growth"] + [y["key"] for y in YIELDS]
 
 
 def footprints(world: dict, members: dict[str, list[str]]) -> dict[str, set[int]]:
-    """CBSA code → US land cells where at least FOOTPRINT_MAJORITY of the 7 county samples are member counties."""
+    """MR code → US land cells where at least FOOTPRINT_MAJORITY of the 7 district samples are member districts."""
     cbsa_of = {g: code for code, geoids in members.items() for g in geoids}
-    by_index = [cbsa_of.get(g) for g in world["counties"]]
+    by_index = [cbsa_of.get(g) for g in world["districts"]]
     out: dict[str, set[int]] = {}
     for cell, s in enumerate(world["county_samples"]):
         if not s or world["owner"][cell] < 0:
@@ -148,9 +148,9 @@ def footprints(world: dict, members: dict[str, list[str]]) -> dict[str, set[int]
 
 
 def pop_series(pep: dict | None, code: str, members: list[str] | None) -> dict | None:
-    """{year: population} from the PEP metro file, or None (missing, or a different county list, as for growth)."""
-    rec = pep["cbsa"].get(code) if pep else None
-    if not rec or not rec.get("pop") or (members is not None and set(members) != set(rec["counties"])):
+    """{year: population} from the PEP metro file, or None (missing, or a different district list, as for growth)."""
+    rec = pep["mr"].get(code) if pep else None
+    if not rec or not rec.get("pop") or (members is not None and set(members) != set(rec["districts"])):
         return None
     return {str(y): (round(v) if v is not None else None) for y, v in zip(pep["years"], rec["pop"])}
 
@@ -194,21 +194,21 @@ def build() -> None:
     owner = world["owner"]
 
     state_index = {fips: i for i, fips in enumerate(world["states"])}
-    fips_of_usps = {g["usps"]: geoid[:2] for geoid, g in gaz["counties"].items()}
+    fips_of_usps = {g["usps"]: geoid[:2] for geoid, g in gaz["districts"].items()}
     places_by_state: dict[str, list] = {}
     for p in gaz["places"]:
         places_by_state.setdefault(p["usps"], []).append(p)
-    places_by_geoid = {p["geoid"]: p for p in gaz["places"]}
+    places_by_geoid = {p["district_code"]: p for p in gaz["places"]}
     county_pop = {k[9:]: r.get("B01003_001") for k, r in acs5.items()}
-    combos = bea_combos(bea, gaz["counties"])
+    combos = bea_combos(bea, gaz["districts"])
     pep = load_interim("pep_population")
     growth = Growth(pep, acs["year"])
     no_growth: dict[str, list[str]] = {}
 
     cities = []
     fallbacks, centroid, split_gdp, no_gdp = [], [], [], []
-    for cbsa_id, rec in acs["cbsa"].items():
-        meta = gaz["cbsa"].get(cbsa_id)
+    for cbsa_id, rec in acs["mr"].items():
+        meta = gaz["mr"].get(cbsa_id)
         if not meta:
             continue
         short, states = parse_cbsa_name(meta["name"])
@@ -228,7 +228,7 @@ def build() -> None:
             centroid.append(meta["name"])
         x, y = proj(lon, lat)
 
-        members = deline["counties"].get(cbsa_id)
+        members = deline["districts"].get(cbsa_id)
         est: set = set()
         if members:
             lines, split = sum_counties(members, bea, combos, county_pop, est)
@@ -240,7 +240,7 @@ def build() -> None:
         if gdp["total"] is None:
             no_gdp.append(meta["name"])
 
-        g, why = growth.cbsa(cbsa_id, members)
+        g, why = growth.mr(cbsa_id, members)
         if why:
             no_growth.setdefault(why, []).append(meta["name"])
 
@@ -258,7 +258,7 @@ def build() -> None:
                 **economy(rec, gdp),
                 "growth": g,
                 "growth_years": growth.years,
-                "counties": sorted(members or []),
+                "districts": sorted(members or []),
                 "pop_series": pop_series(pep, cbsa_id, members),
             }
         )
@@ -291,7 +291,7 @@ def build() -> None:
         taken.add(cell)
         c["cell"] = cell
 
-    feet = footprints(world, deline["counties"])
+    feet = footprints(world, deline["districts"])
     own_only = []
     for c in cities:
         cells = feet.get(c["id"], set())
@@ -313,7 +313,7 @@ def build() -> None:
         ("still sharing a cell", shared),
         ("GDP uses a population split of a BEA combined area", split_gdp),
         ("without GDP", no_gdp),
-        ("with a one-hex footprint (no cell with a county-sample majority)", own_only),
+        ("with a one-hex footprint (no cell with a district-sample majority)", own_only),
         ("without a population series", no_series),
         *((f"without growth: {why}", names) for why, names in sorted(no_growth.items())),
     ):

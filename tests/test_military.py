@@ -49,28 +49,28 @@ class GeometryHelpersTest(unittest.TestCase):
 
     def test_county_name_keys(self):
         k = military._county_key
-        self.assertEqual(k("Fairfax County"), k("Fairfax"))
+        self.assertEqual(k("Fairfax District"), k("Fairfax"))
         self.assertNotEqual(k("Fairfax city"), k("Fairfax"))
         self.assertEqual(k("Norfolk City"), k("Norfolk city"))
-        self.assertEqual(k("St. Louis County"), k("St Louis"))
+        self.assertEqual(k("St. Louis District"), k("St Louis"))
 
 
-def inst(id, county, component="army", tier="base", status="act", area=50.0, cell=0):
-    return {"id": id, "name": id, "component": component, "tier": tier, "status": status, "county": county,
+def inst(id, district, component="army", tier="base", status="act", area=50.0, cell=0):
+    return {"id": id, "name": id, "component": component, "tier": tier, "status": status, "district": district,
             "area_km2": area, "cell": cell}
 
 
 class EncampmentRuleTest(unittest.TestCase):
     def setUp(self):
         self.loc = SimpleNamespace(cities={
-            "A": {"counties": ["01001"], "footprint": [0]},
-            "B": {"counties": ["01003"], "footprint": [3]},
-            "C": {"counties": ["01005"], "footprint": [4]},
-            "D": {"counties": ["01007"], "footprint": [9]},
+            "A": {"districts": ["01001"], "footprint": [0]},
+            "B": {"districts": ["01003"], "footprint": [3]},
+            "C": {"districts": ["01005"], "footprint": [4]},
+            "D": {"districts": ["01007"], "footprint": [9]},
         })
 
     def acs(self, **af):
-        # county → (armed forces, population 16+)
+        # district → (armed forces, population 16+)
         return {f"0500000US{g}": {"B23025_006": a, "B23025_001": p} for g, (a, p) in af.items()}
 
     def test_tiers_thresholds_and_exclusions(self):
@@ -158,12 +158,12 @@ def good_doc():
         "components": military.COMPONENTS,
         "installations": [{"id": "fort-usa", "name": "Fort", "component": "army", "joint": False, "status": "act",
                            "tier": "major", "area_km2": 500.0, "cells": [0, 1], "x": 5.0, "y": 5.0, "cell": 0,
-                           "county": "01001", "cbsa": "10000", "state": "AL"}],
+                           "district": "01001", "mr": "10000", "state": "AL"}],
         "ranges": [{"id": "fort-usa", "name": "Fort", "component": "army", "area_km2": 500.0, "cells": [0, 1],
                     "state": "AL", "installation": "fort-usa"}],
         "states": {"AL": {"personnel": {"active": {"army": 10, "total": 10}, "guard_reserve": {"total": None},
                                         "civilian": {"total": 3}, "total": 13},
-                          "spending": {"total": 1.5e9, "pct_gdp": 0.02, "top_counties": [{"name": "A", "county": "01001"}]}}},
+                          "spending": {"total": 1.5e9, "pct_gdp": 0.02, "top_counties": [{"name": "A", "district": "01001"}]}}},
         "national": {"veterans": 1},
         "cities": {"10000": {"tier": "fortress", "armed_forces": 100, "share": 0.05, "naval": False,
                              "installations": ["fort-usa"]}},
@@ -193,7 +193,7 @@ class MilitaryCheckTest(unittest.TestCase):
             "component": lambda d: d["installations"][0].update(component="space"),
             "zero area": lambda d: d["installations"][0].update(area_km2=0),
             "empty cells": lambda d: d["installations"][0].update(cells=[]),
-            "county": lambda d: d["installations"][0].update(county="99999"),
+            "district": lambda d: d["installations"][0].update(district="99999"),
             "range cells": lambda d: d["ranges"][0].update(cells=[5]),
             "pct_gdp": lambda d: d["states"]["AL"]["spending"].update(pct_gdp=2.5),
             "personnel": lambda d: d["states"]["AL"]["personnel"]["active"].update(army=-1),

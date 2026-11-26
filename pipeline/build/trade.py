@@ -15,7 +15,7 @@ state. Here:
 * The TOP_N largest by value (million current dollars) are kept.
 
 Each zone is anchored on its biggest city's banner cell (cities.json), or for a rest-of-state zone with no city
-in cities.json, the land cell nearest the middle of its counties. Each route has a `path` of neighbouring cells
+in cities.json, the land cell nearest the middle of its districts. Each route has a `path` of neighbouring cells
 along the road links in infrastructure.json (Interstates preferred, a cross-country step where no road joins):
 FAF says where freight starts and ends, not which way it went, so the path is a drawing aid, not data.
 """
@@ -64,14 +64,14 @@ def build_zones(faf: dict, world: dict, cities: list[dict], abbr_of: dict) -> tu
     for k, z in sorted(parts.items()):
         groups[z["cfsma"] if z["cfsma"] != "99999" else f"rest-{k}"].append(k)
 
-    geoids = world["counties"]
+    geoids = world["districts"]
     state_counties = defaultdict(set)
     for g in geoids:
         state_counties[g[:2]].add(g)
     metro_counties = defaultdict(set)
     for z in parts.values():
         if z["cfsma"] != "99999":
-            metro_counties[z["state_fips"]].update(z["counties"])
+            metro_counties[z["state_fips"]].update(z["districts"])
 
     zones, zone_of = {}, {}
     for key, codes in groups.items():
@@ -79,9 +79,9 @@ def build_zones(faf: dict, world: dict, cities: list[dict], abbr_of: dict) -> tu
         rest = members[0]["cfsma"] == "99999"
         if rest:
             sf = members[0]["state_fips"]
-            counties = sorted(state_counties[sf] - metro_counties[sf])
+            districts = sorted(state_counties[sf] - metro_counties[sf])
         else:
-            counties = sorted({g for z in members for g in z["counties"]})
+            districts = sorted({g for z in members for g in z["districts"]})
         zid = codes[0]
         lead = members[0]
         if rest:
@@ -93,24 +93,24 @@ def build_zones(faf: dict, world: dict, cities: list[dict], abbr_of: dict) -> tu
         zones[zid] = {"id": zid, "faf": codes, "name": name, "short": None,
                       "kind": "rest_of_state" if rest else "metro",
                       "states": sorted({abbr_of.get(z["state_fips"], z["state"]) for z in members}),
-                      "cities": [], "_counties": set(counties), "_shorts": [z["short"] for z in members]}
+                      "cities": [], "_counties": set(districts), "_shorts": [z["short"] for z in members]}
         for c in codes:
             zone_of[c] = zid
 
-    # Cities: each cities.json city joins the zone holding most of its member counties.
+    # Cities: each cities.json city joins the zone holding most of its member districts.
     county_zone = {g: zid for zid, z in zones.items() for g in z["_counties"]}
     for c in cities:  # population order
         votes = defaultdict(int)
-        for g in c.get("counties") or []:
+        for g in c.get("districts") or []:
             if g in county_zone:
                 votes[county_zone[g]] += 1
         if votes:
             zones[max(votes, key=lambda k: (votes[k], k))]["cities"].append(c["id"])
 
     by_id = {c["id"]: c for c in cities}
-    owner, county = world["owner"], world["county"]
+    owner, district = world["owner"], world["district"]
     cells_of = defaultdict(list)
-    for i, ci in enumerate(county):
+    for i, ci in enumerate(district):
         if ci >= 0 and owner[i] >= 0 and geoids[ci] in county_zone:
             cells_of[county_zone[geoids[ci]]].append(i)
     for zid, z in zones.items():
@@ -132,7 +132,7 @@ def build_zones(faf: dict, world: dict, cities: list[dict], abbr_of: dict) -> tu
             z["short"] = (by_id[z["cities"][0]]["name"] if z["cities"] else None) or (shorts[0] if shorts else None)
         else:
             z["short"] = z["name"]
-        z["counties"] = len(z.pop("_counties"))
+        z["districts"] = len(z.pop("_counties"))
     return zones, zone_of
 
 
@@ -224,7 +224,7 @@ def build() -> None:
     payload = load_interim_payload("faf5")
     faf = payload["data"]
     bounds = load_interim("census_boundaries")["states"]
-    abbr_of = {s["fips"]: s["abbr"] for s in bounds}
+    abbr_of = {s["code"]: s["abbr"] for s in bounds}
     cities = json.loads((WEB_DATA / "cities.json").read_text())
     ipath = WEB_DATA / "infrastructure.json"
     infra = json.loads(ipath.read_text()) if ipath.exists() else None

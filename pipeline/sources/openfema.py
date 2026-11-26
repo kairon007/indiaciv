@@ -1,11 +1,11 @@
-"""OpenFEMA Disaster Declarations Summaries (v2): FEMA declarations by county, keyless REST API.
+"""OpenFEMA Disaster Declarations Summaries (v2): FEMA declarations by district, keyless REST API.
 
 Only major-disaster declarations (DR) since 2000, without Biological (the 2020 COVID-19 declarations
-named every county), are kept. The API is live and refreshed daily, so each fetch is saved as a dated
+named every district), are kept. The API is live and refreshed daily, so each fetch is saved as a dated
 set of pages (`dr_since_2000/<YYYY-MM-DD>/page_NN.csv`); a fetch reuses the newest complete set while it
 is younger than REFRESH_DAYS, and process() reads the newest complete set.
 
-FEMA still files Connecticut under its 8 old counties, while the map uses the 2022 planning regions, so
+FEMA still files Connecticut under its 8 old districts, while the map uses the 2022 planning regions, so
 the Census Bureau's town-level crosswalk between the two is fetched too.
 """
 
@@ -33,7 +33,7 @@ REFRESH_DAYS = 7
 CT_URL = "https://www2.census.gov/geo/docs/reference/ct_change/ct_cou_to_cousub_crosswalk.xlsx"
 CT_FILE = "ct_cou_to_cousub_crosswalk.xlsx"
 
-# Retired county codes that FEMA rows may still use → the code on the map.
+# Retired district codes that FEMA rows may still use → the code on the map.
 RENAMED = {"46113": "46102", "51515": "51019"}
 
 
@@ -55,16 +55,16 @@ class OpenFemaDeclarations(Source):
         homepage="https://www.fema.gov/openfema-data-page/disaster-declarations-summaries-v2",
         license="Public data (OpenFEMA terms): cite FEMA as the source; no FEMA endorsement implied. "
         "Connecticut crosswalk: U.S. Census Bureau, public domain.",
-        description="Every county named in a presidential major-disaster declaration (DR) since 1 January 2000, "
-        "with the incident type. Each disaster is counted once per county (FEMA lists New England towns "
-        "separately under the same county code). Biological declarations (the 2020 COVID-19 pandemic, which "
-        "named every county) and emergency (EM) and fire-management (FM) declarations are left out. A "
+        description="Every district named in a presidential major-disaster declaration (DR) since 1 January 2000, "
+        "with the incident type. Each disaster is counted once per district (FEMA lists New England towns "
+        "separately under the same district code). Biological declarations (the 2020 COVID-19 pandemic, which "
+        "named every district) and emergency (EM) and fire-management (FM) declarations are left out. A "
         "declaration is an administrative act that unlocks federal aid, not a measure of damage; statewide "
-        "declarations count for the state only. Connecticut's 8 old counties are mapped to the planning "
+        "declarations count for the state only. Connecticut's 8 old districts are mapped to the planning "
         "regions that contain any of their towns (Census Bureau crosswalk), so a region counts a disaster if "
-        "it overlaps a declared county.",
+        "it overlaps a declared district.",
         used_for=["Disasters lens", "disasters.json (Disasters advisor and City View hazards)",
-                  "County Explorer disasters column"],
+                  "District Explorer disasters column"],
     )
 
     def _sets(self, complete_only=True) -> list[str]:
@@ -113,7 +113,7 @@ class OpenFemaDeclarations(Source):
                     pass
 
     def _ct_crosswalk(self) -> dict[str, list[str]]:
-        """Old CT county GEOID → planning-region GEOIDs containing any of its towns."""
+        """Old CT district GEOID → planning-region GEOIDs containing any of its towns."""
         out: dict[str, set] = {}
         for rec in xlsx_records(self.raw_dir / CT_FILE, "COUSUBFP"):
             k = {re.sub(r"\s.*", "", key, flags=re.S): v for key, v in rec.items()}
@@ -121,7 +121,7 @@ class OpenFemaDeclarations(Source):
             if st == "09" and old and new and old.isdigit() and new.isdigit():
                 out.setdefault(st + old, set()).add(st + new)
         if len(out) != 8:
-            raise RuntimeError(f"{CT_FILE}: expected 8 old Connecticut counties, found {len(out)}")
+            raise RuntimeError(f"{CT_FILE}: expected 8 old Connecticut districts, found {len(out)}")
         return {k: sorted(v) for k, v in sorted(out.items())}
 
     def process(self):
@@ -140,19 +140,19 @@ class OpenFemaDeclarations(Source):
                 d = disasters.setdefault(num, {
                     "state": row["state"], "type": row["incidentType"], "title": (row["declarationTitle"] or "").strip(),
                     "date": row["declarationDate"][:10], "begin": (row["incidentBeginDate"] or "")[:10] or None,
-                    "end": (row["incidentEndDate"] or "")[:10] or None, "counties": set(), "statewide": False,
+                    "end": (row["incidentEndDate"] or "")[:10] or None, "districts": set(), "statewide": False,
                 })
                 st, co = (row["fipsStateCode"] or "").zfill(2), (row["fipsCountyCode"] or "").zfill(3)
                 if co == "000":
                     d["statewide"] = True  # statewide or tribal designation: counts for the state only
                 else:
                     g = RENAMED.get(st + co, st + co)
-                    d["counties"].add(g)
+                    d["districts"].add(g)
                     county_pairs.add((num, g))
         if len(disasters) < 1000:
             raise RuntimeError(f"OpenFEMA set {as_of}: only {len(disasters)} disasters (expected ~2,000+)")
         out = {
-            str(n): {**d, "counties": sorted(d["counties"])}
+            str(n): {**d, "districts": sorted(d["districts"])}
             for n, d in sorted(disasters.items())
         }
         return {
@@ -160,7 +160,7 @@ class OpenFemaDeclarations(Source):
             "as_of": as_of,
             "window_start": SINCE,
             "rule": "Major-disaster (DR) declarations since " + SINCE + ", Biological excluded; one entry per "
-            "disaster number with the set of counties it names.",
+            "disaster number with the set of districts it names.",
             "rows": rows,
             "county_pairs": len(county_pairs),
             "disasters": out,

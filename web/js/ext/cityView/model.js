@@ -121,12 +121,12 @@ export function buildModel(app, city) {
     .filter((c) => c != null && c >= 0);
   const mask = new Set(footprint);
 
-  // Resource sites of the metro (resources.json items tagged with this cbsa), biggest first per type.
+  // Resource sites of the metro (resources.json items tagged with this mr), biggest first per type.
   const items = resources?.items || [];
   const typeById = new Map((resources?.types || []).map((t) => [t.id, t]));
   const sites = [];
   items.forEach((it, index) => {
-    if (it.cbsa === city.id) sites.push({ item: it, index, type: typeById.get(it.type) || null });
+    if (it.mr === city.id) sites.push({ item: it, index, type: typeById.get(it.type) || null });
   });
   const catRank = { energy: 0, mineral: 1, agri: 2 };
   sites.sort((a, b) => (catRank[a.type?.category] ?? 3) - (catRank[b.type?.category] ?? 3)
@@ -151,7 +151,7 @@ export function buildModel(app, city) {
     };
   });
 
-  // Industries (ACS) and GDP by industry (BEA). The map's districts are the real ones from districts.json (BLS
+  // Industries (ACS) and GDP by industry (BEA). The map's districts are the real ones from city_sectors.json (BLS
   // QCEW), placed by placeDistricts() once that file arrives; until then there are none.
   const inds = jobIndustries(city, nation);
   const gdpInds = gdpIndustries(city, nation);
@@ -193,7 +193,7 @@ export function buildModel(app, city) {
 
 /**
  * Put the metro's districts on the map (schematic positions): the first ones on the free footprint hexes nearest
- * the city, the rest in a row inside the city's own hex. list = [{id, short, mapLq, color, icon, …}] (districts.js
+ * the city, the rest in a row inside the city's own hex. list = [{id, short, mapLq, color, icon, …}] (city_sectors.js
  * cityDistricts). Sets m.districts, m.placed and m.inCity; the map layer reads them on its next frame.
  */
 export function placeDistricts(m, list) {

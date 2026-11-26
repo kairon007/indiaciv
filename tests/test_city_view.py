@@ -3,15 +3,15 @@ resource summaries and state land shares / energy (pure functions on tiny inputs
 
 import unittest
 
-from pipeline.build import cities, counties, resources, states
+from pipeline.build import cities, districts, resources, states
 
 
 class FootprintTest(unittest.TestCase):
     def test_majority_of_samples(self):
         world = {
             "owner": [0, 0, 0, -1],
-            "counties": ["01001", "01003", "01005"],
-            # cell 0: 4 of 7 in CBSA A → A; cell 1: 3 A + 3 B + 1 none → nobody; cell 2: all B; cell 3: water
+            "districts": ["01001", "01003", "01005"],
+            # cell 0: 4 of 7 in MR A → A; cell 1: 3 A + 3 B + 1 none → nobody; cell 2: all B; cell 3: water
             "county_samples": [[0, 0, 1, 1, -1, 0, 0], [0, 0, 0, 2, 2, 2, -1], [2] * 7, []],
         }
         members = {"A": ["01001", "01003"], "B": ["01005"]}
@@ -19,7 +19,7 @@ class FootprintTest(unittest.TestCase):
         self.assertEqual(cities.footprints(world, members), {"A": {0}, "B": {2}})
 
     def test_water_cell_never_in_footprint(self):
-        world = {"owner": [-1], "counties": ["01001"], "county_samples": [[0] * 7]}
+        world = {"owner": [-1], "districts": ["01001"], "county_samples": [[0] * 7]}
         self.assertEqual(cities.footprints(world, {"A": ["01001"]}), {})
 
 
@@ -44,7 +44,7 @@ class RanksTest(unittest.TestCase):
 
 
 class PopSeriesTest(unittest.TestCase):
-    pep = {"years": [2020, 2021, 2022], "cbsa": {"A": {"pop": [10.0, None, 12.4], "counties": ["01001", "01003"]}}}
+    pep = {"years": [2020, 2021, 2022], "mr": {"A": {"pop": [10.0, None, 12.4], "districts": ["01001", "01003"]}}}
 
     def test_series(self):
         self.assertEqual(cities.pop_series(self.pep, "A", ["01003", "01001"]), {"2020": 10, "2021": None, "2022": 12})
@@ -84,14 +84,14 @@ class StateLandTest(unittest.TestCase):
 
 class CountyFieldsTest(unittest.TestCase):
     def test_fields_cover_requested_metrics(self):
-        keys = [f["key"] for f in counties.fields()]
-        for k in ("geoid", "name", "state", "population", "land_km2", "density", "bachelors", "median_age", "poverty",
+        keys = [f["key"] for f in districts.fields()]
+        for k in ("district_code", "name", "state", "population", "land_km2", "density", "bachelors", "median_age", "poverty",
                   "broadband", "commute", "foreign_born", "homeownership", "uninsured", "income", "home_value",
-                  "forest", "crop", "pasture", "developed", "cbsa"):
+                  "forest", "crop", "pasture", "developed", "mr"):
             self.assertIn(k, keys)
         self.assertEqual(len(keys), len(set(keys)))
-        # Only the land shares and the map-hex column are about hexes; lens descriptions are reworded for a county.
-        self.assertTrue(all("hex" not in f["description"].lower() or f["key"] in counties.LAND or f["key"] == "cell" for f in counties.fields()))
+        # Only the land shares and the map-hex column are about hexes; lens descriptions are reworded for a district.
+        self.assertTrue(all("hex" not in f["description"].lower() or f["key"] in districts.LAND or f["key"] == "cell" for f in districts.fields()))
 
 
 if __name__ == "__main__":

@@ -1,26 +1,26 @@
-"""BLS Quarterly Census of Employment and Wages (QCEW), annual averages by county, for a set of industries.
+"""BLS Quarterly Census of Employment and Wages (QCEW), annual averages by district, for a set of industries.
 
-QCEW counts jobs covered by unemployment insurance (about 95% of U.S. jobs) by the county of the employer's
-establishment. BLS publishes one small CSV "slice" per industry and year covering every county, the states and
+QCEW counts jobs covered by unemployment insurance (about 95% of U.S. jobs) by the district of the employer's
+establishment. BLS publishes one small CSV "slice" per industry and year covering every district, the states and
 the nation (https://www.bls.gov/cew/additional-resources/open-data/csv-data-slices.htm), so only the ~40 industries
 the districts use are downloaded (about 15 MB) instead of the 440 MB single file.
 
 From the 2025 annual data on, BLS publishes metropolitan areas as totals only; metro values by industry are
-therefore built by adding up member counties (pipeline/build/districts.py), as BLS itself advises.
+therefore built by adding up member districts (pipeline/build/districts.py), as BLS itself advises.
 
-Suppression: a county row whose disclosure_code is "N" is published with zeros. It is kept as `null`
-(unknown) here, never as 0, so sums over counties can say they are lower bounds.
+Suppression: a district row whose disclosure_code is "N" is published with zeros. It is kept as `null`
+(unknown) here, never as 0, so sums over districts can say they are lower bounds.
 
 Interim shape (`data`):
     year, vintage
     codes:  {naics: title}                        industries in the order fetched
-    owns:   [1, 2, 3, 5]                           the ownership codes of every per-county list below
+    owns:   [1, 2, 3, 5]                           the ownership codes of every per-district list below
     us:     {naics: [[emp, wages, oty_chg] | null for each own]}  (US000 rows; null = suppressed or no row)
     us_total: [emp, wages, oty_chg]                all industries, all ownerships (US000, own 0)
-    totals: {fips: [emp, wages, oty_chg] | null}   county all-industry totals (own 0); null = suppressed
-    counties: {naics: {fips: [entry for each own]}}  entry: [emp, wages, oty_chg]; null = suppressed;
+    totals: {fips: [emp, wages, oty_chg] | null}   district all-industry totals (own 0); null = suppressed
+    districts: {naics: {fips: [entry for each own]}}  entry: [emp, wages, oty_chg]; null = suppressed;
                                                    0 = that ownership has no row (no such jobs)
-Only real counties are kept (statewide "SS999" unallocated and "SS000" state rows are dropped).
+Only real districts are kept (statewide "SS999" unallocated and "SS000" state rows are dropped).
 """
 
 from __future__ import annotations
@@ -102,17 +102,17 @@ def _is_county(fips: str) -> bool:
 class BlsQcew(Source):
     info = SourceInfo(
         id="bls_qcew",
-        title="Quarterly Census of Employment and Wages, annual averages by county",
+        title="Quarterly Census of Employment and Wages, annual averages by district",
         publisher="U.S. Bureau of Labor Statistics",
         homepage="https://www.bls.gov/cew/",
         license="Public domain (U.S. Government work)",
-        description="Jobs and wages by county for about 40 industries (manufacturing, autos, chips, finance, "
+        description="Jobs and wages by district for about 40 industries (manufacturing, autos, chips, finance, "
         "research labs, universities, software, ports, film, casinos, hotels, airlines, aerospace, public "
         "administration, civilian defense staff, utilities and more), from the annual averages of the "
         "Quarterly Census of Employment and Wages: a count of the jobs covered by unemployment insurance, by "
-        "the county where the employer's establishment is. It leaves out the self-employed, most farm "
+        "the district where the employer's establishment is. It leaves out the self-employed, most farm "
         "workers, railroads and uniformed military. BLS publishes metro areas as totals only from 2025 on, so "
-        "metro figures add up their member counties. County rows withheld for confidentiality are left out, "
+        "metro figures add up their member districts. District rows withheld for confidentiality are left out, "
         "so such sums are lower bounds.",
         used_for=["City View districts (industry specialisation)", "City type badges"],
     )
@@ -152,7 +152,7 @@ class BlsQcew(Source):
     def process(self):
         year = self._cached_year()
         us: dict[str, list] = {}
-        counties: dict[str, dict[str, list]] = {}
+        districts: dict[str, dict[str, list]] = {}
         totals: dict[str, list | None] = {}
         us_total = None
         for code in INDUSTRIES:
@@ -186,7 +186,7 @@ class BlsQcew(Source):
                         per.setdefault(fips, [0] * len(OWNS))[k] = entry
             if code != "10":
                 us[code] = us_row
-                counties[code] = per
+                districts[code] = per
         if not us_total:
             raise ValueError("QCEW: the US all-industry total is missing")
         return {
@@ -197,6 +197,6 @@ class BlsQcew(Source):
             "us": us,
             "us_total": us_total,
             "totals": totals,
-            "counties": counties,
+            "districts": districts,
             "_files": [self._rel(year, c) for c in INDUSTRIES],
         }

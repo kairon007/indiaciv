@@ -2,8 +2,8 @@
 
 Two ArcGIS FeatureServer layers from the same Esri federal-data organisation (one request each, all features under
 the server's 2,000-record limit): the installation points (FY2025 MIRTA) and the boundary polygons. MIRTA has no
-county, size or headcount field: area comes from the polygons (equal-area projection) and the builder finds the
-county and hex.
+district, size or headcount field: area comes from the polygons (equal-area projection) and the builder finds the
+district and hex.
 
 Also home to two small geometry helpers (`polygon_area_km2`, `simplify_rings`) shared with the NPS boundary source.
 """

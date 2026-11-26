@@ -6,13 +6,13 @@ growth = population(end) / population(BASELINE_YEAR) - 1, over growth_years = [B
 where `end` is the ACS year the panels show (nation.json "year"). Both numbers come from the same
 PEP vintage, which estimates every year on the current (July 2023) metro delineations. So, unlike a
 comparison of two ACS releases, there is no border change between the two years (Chicago losing
-Kenosha County, Connecticut's planning regions, renamed areas such as Kiryas Joel-Poughkeepsie-
+Kenosha District, Connecticut's planning regions, renamed areas such as Kiryas Joel-Poughkeepsie-
 Newburgh) and no mix of estimate vintages: every area is compared like for like.
 
-A CBSA's growth is still null (never a guess) when:
+A MR's growth is still null (never a guess) when:
 
 * it is not in the PEP metro file;
-* the PEP file's member counties differ from the OMB delineation the rest of the map uses (a guard
+* the PEP file's member districts differ from the OMB delineation the rest of the map uses (a guard
   for a future delineation update arriving in one file before the other);
 * |growth| > MAX_GROWTH (a cap kept as a last sanity check; no US metro gained or lost a quarter of
   its people in four years).
@@ -57,14 +57,14 @@ class Growth:
     def state(self, fips: str) -> float | None:
         return self._window(self.pep["states"].get(fips)) if self.pep else None
 
-    def cbsa(self, code: str, members: list[str] | None) -> tuple[float | None, str | None]:
-        """(growth or None, reason when None). `members` are the delineation's county FIPS."""
+    def mr(self, code: str, members: list[str] | None) -> tuple[float | None, str | None]:
+        """(growth or None, reason when None). `members` are the delineation's district FIPS."""
         if not self.years:
             return None, "no population estimates"
-        rec = self.pep["cbsa"].get(code)
+        rec = self.pep["mr"].get(code)
         if not rec or not rec.get("pop"):
             return None, "not in population estimates"
-        if members is not None and set(members) != set(rec["counties"]):
-            return None, "estimates use a different county list"
+        if members is not None and set(members) != set(rec["districts"]):
+            return None, "estimates use a different district list"
         g = self._window(rec["pop"])
         return (g, None) if g is not None else (None, f"|growth| > {MAX_GROWTH:.0%}")

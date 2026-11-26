@@ -3,10 +3,10 @@
 Used for population growth. Unlike comparing two ACS releases, every year of one PEP vintage
 is estimated with the same methods and on the same geography: the metro file uses the July
 2023 OMB delineations for all years back to 2020 (including Connecticut's planning regions),
-so a metro's growth never mixes two different county sets or two estimate vintages. The Census
+so a metro's growth never mixes two different district sets or two estimate vintages. The Census
 Bureau recommends PEP rather than ACS for population change.
 
-Two small CSV files per vintage: every metro/micro area (with its member counties) and the
+Two small CSV files per vintage: every metro/micro area (with its member districts) and the
 nation + states. The newest vintage is discovered automatically.
 """
 
@@ -43,14 +43,14 @@ class PepPopulation(Source):
         """{kind: (url, rel_path)} for one vintage."""
         d = f"{BASE}/{_decade(vintage)}-{vintage}"
         return {
-            "cbsa": (f"{d}/metro/totals/cbsa-est{vintage}-alldata.csv", f"{vintage}/cbsa-est{vintage}-alldata.csv"),
+            "mr": (f"{d}/metro/totals/mr-est{vintage}-alldata.csv", f"{vintage}/mr-est{vintage}-alldata.csv"),
             "states": (f"{d}/state/totals/NST-EST{vintage}-ALLDATA.csv", f"{vintage}/NST-EST{vintage}-ALLDATA.csv"),
         }
 
     def latest_vintage(self) -> int:
         """Newest vintage whose metro file is published (the metro file comes out last, in spring)."""
         for v in range(date.today().year, date.today().year - 4, -1):
-            if url_exists(self._files(v)["cbsa"][0]):
+            if url_exists(self._files(v)["mr"][0]):
                 return v
         raise RuntimeError("No PEP metro population file found")
 
@@ -74,7 +74,7 @@ class PepPopulation(Source):
             path = self.download(url, rel, force=force)
             with open(path, "rb") as f:
                 first = f.readline()
-            if not first.startswith(b"CBSA," if kind == "cbsa" else b"SUMLEV,"):
+            if not first.startswith(b"MR," if kind == "mr" else b"SUMLEV,"):
                 self.discard(rel)
                 raise RuntimeError(f"{url}: not the expected CSV (first line {first[:60]!r})")
 
@@ -97,29 +97,29 @@ class PepPopulation(Source):
                 nation = pops
             elif r["SUMLEV"] == "040":
                 states[r["STATE"].zfill(2)] = pops
-        cbsa: dict[str, dict] = {}
-        for r in self._rows(files["cbsa"][1]):
-            code = r["CBSA"].strip()
+        mr: dict[str, dict] = {}
+        for r in self._rows(files["mr"][1]):
+            code = r["MR"].strip()
             if not code.isdigit():
                 continue
             if r["LSAD"].endswith("Statistical Area"):  # the area's own row
-                cbsa[code] = {
+                mr[code] = {
                     "name": r["NAME"],
                     "pop": [int(r[f"POPESTIMATE{y}"]) for y in years],
-                    "counties": [],
+                    "districts": [],
                 }
-            elif r["LSAD"] == "County or equivalent":
-                cbsa.setdefault(code, {"name": None, "pop": None, "counties": []})["counties"].append(r["STCOU"].zfill(5))
-        if not nation or len(states) < 51 or len(cbsa) < 900:
-            raise RuntimeError(f"PEP vintage {v}: unexpected contents ({len(states)} states, {len(cbsa)} CBSAs)")
-        for rec in cbsa.values():
-            rec["counties"] = sorted(set(rec["counties"]))
+            elif r["LSAD"] == "District or equivalent":
+                mr.setdefault(code, {"name": None, "pop": None, "districts": []})["districts"].append(r["STCOU"].zfill(5))
+        if not nation or len(states) < 51 or len(mr) < 900:
+            raise RuntimeError(f"PEP vintage {v}: unexpected contents ({len(states)} states, {len(mr)} CBSAs)")
+        for rec in mr.values():
+            rec["districts"] = sorted(set(rec["districts"]))
         return {
             "vintage": f"Census population estimates, vintage {v}",
             "year": v,
             "years": years,  # each "pop" list is aligned with these (July 1 estimates)
             "nation": nation,
             "states": states,
-            "cbsa": cbsa,
+            "mr": mr,
             "_files": [rel for _, rel in files.values()],
         }

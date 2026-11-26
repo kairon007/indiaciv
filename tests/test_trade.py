@@ -15,15 +15,15 @@ def faf_fixture():
     # One metro split by a state line (CSA 100 in states 01 and 02), each state's rest, and Alaska.
     zones = {
         "011": {"faf": "011", "state_fips": "01", "state": "AA", "cfsma": "100", "name": "Twin City, AA-BB",
-                "short": "Twin", "counties": ["01001"], "delineation_title": "Twin City, AA-BB"},
+                "short": "Twin", "districts": ["01001"], "delineation_title": "Twin City, AA-BB"},
         "019": {"faf": "019", "state_fips": "01", "state": "AA", "cfsma": "99999", "name": "Remainder of Aland",
-                "short": None, "counties": []},
+                "short": None, "districts": []},
         "041": {"faf": "041", "state_fips": "04", "state": "BB", "cfsma": "100", "name": "Twin City, AA-BB",
-                "short": "Twin", "counties": ["04001"], "delineation_title": "Twin City, AA-BB"},
+                "short": "Twin", "districts": ["04001"], "delineation_title": "Twin City, AA-BB"},
         "049": {"faf": "049", "state_fips": "04", "state": "BB", "cfsma": "99999", "name": "Remainder of Bland",
-                "short": None, "counties": []},
+                "short": None, "districts": []},
         "020": {"faf": "020", "state_fips": "02", "state": "AK", "cfsma": "99999", "name": "Alaska", "short": None,
-                "counties": []},
+                "districts": []},
     }
     m = lambda v, t=1.0: {"truck": [v, t, 1.0]}  # noqa: E731
     pairs = [
@@ -40,16 +40,16 @@ def faf_fixture():
 
 def world_fixture():
     owner = [0] * GRID.size
-    county = [-1] * GRID.size
-    counties = ["01001", "01002", "04001", "04002"]
+    district = [-1] * GRID.size
+    districts = ["01001", "01002", "04001", "04002"]
     for i in range(GRID.size):
         col, row = GRID.col_row(i)
-        county[i] = (0 if col < 3 else 1) if col < 6 else (2 if col < 9 else 3)
-    return {"grid": GRID.to_dict(), "owner": owner, "county": county, "counties": counties}
+        district[i] = (0 if col < 3 else 1) if col < 6 else (2 if col < 9 else 3)
+    return {"grid": GRID.to_dict(), "owner": owner, "district": district, "districts": districts}
 
 
-CITIES = [{"id": "c1", "name": "Twin", "counties": ["01001", "04001"], "cell": GRID.index(2, 2), "x": 1.0, "y": 2.0},
-          {"id": "c2", "name": "Bville", "counties": ["04002"], "cell": GRID.index(10, 8), "x": 5.0, "y": 6.0}]
+CITIES = [{"id": "c1", "name": "Twin", "districts": ["01001", "04001"], "cell": GRID.index(2, 2), "x": 1.0, "y": 2.0},
+          {"id": "c2", "name": "Bville", "districts": ["04002"], "cell": GRID.index(10, 8), "x": 5.0, "y": 6.0}]
 
 
 class ZonesTest(unittest.TestCase):
@@ -66,7 +66,7 @@ class ZonesTest(unittest.TestCase):
         self.assertEqual(self.zone_of["041"], "011")
         self.assertEqual(self.zones["019"]["kind"], "rest_of_state")
         self.assertEqual(self.zones["019"]["name"], "Rest of Aland")
-        self.assertEqual(self.zones["019"]["counties"], 1)  # 01002 only
+        self.assertEqual(self.zones["019"]["districts"], 1)  # 01002 only
 
     def test_cities_and_anchors(self):
         self.assertEqual(self.zones["011"]["cities"], ["c1"])
@@ -74,7 +74,7 @@ class ZonesTest(unittest.TestCase):
         self.assertEqual(self.zones["049"]["cities"], ["c2"])
         anchor = self.zones["019"]["anchor"]  # no city: the middle of its cells
         self.assertIsNone(anchor["city"])
-        self.assertEqual(world_fixture()["county"][anchor["cell"]], 1)
+        self.assertEqual(world_fixture()["district"][anchor["cell"]], 1)
 
     def test_only_interstate_part_pairs_count(self):
         parts_state = {k: z["state_fips"] for k, z in self.faf["zones"].items()}

@@ -94,8 +94,8 @@ YIELDS = [
         "unit": "usd",
         "industries": [],
         "description": "Gross domestic product per year in current dollars, counted where the work is done (BEA "
-        "CAGDP2, all industries). Metro GDP is the sum of the metro's counties (OMB 2023 delineations); for "
-        "Virginia's combined county + independent city areas BEA reports one figure, split here by population "
+        "CAGDP2, all industries). Metro GDP is the sum of the metro's districts (OMB 2023 delineations); for "
+        "Virginia's combined district + independent city areas BEA reports one figure, split here by population "
         "only where the parts fall in different metros.",
     },
     {
@@ -168,7 +168,7 @@ def economy(rec: dict, gdp: dict | None = None) -> dict:
     }
 
 
-# CAGDP2 lines that are the sum of other lines. BEA withholds (D) a county's line to protect one business, but the
+# CAGDP2 lines that are the sum of other lines. BEA withholds (D) a district's line to protect one business, but the
 # parent and the siblings are often published, so the withheld value follows by subtraction.
 GDP_IDENTITIES = [
     ("1", ["2", "83"]),
@@ -211,7 +211,7 @@ def fill_suppressed(lines: dict, ref: dict | None = None, estimated: set | None 
     """{line: usd|None} with withheld lines recovered.
 
     First exactly: an identity (parent = sum of its lines) with one unknown term gives it by subtraction. BEA
-    suppresses complementary cells, so a county often has two or more unknown lines under a known parent; with
+    suppresses complementary cells, so a district often has two or more unknown lines under a known parent; with
     `ref` (a fully disclosed row set, e.g. the nation) that remainder is then split among them in proportion to
     `ref`, and those lines are added to `estimated`.
     """
@@ -261,10 +261,10 @@ def gdp_profile(lines: dict | None, year: int, estimated: set | None = None) -> 
 
 
 def bea_combos(bea: dict, gaz_counties: dict) -> dict[str, list[str]]:
-    """BEA combination areas → component county FIPS, by matching names to the Gazetteer.
+    """BEA combination areas → component district FIPS, by matching names to the Gazetteer.
 
-    Virginia: 'Fairfax, Fairfax City + Falls Church, VA*' = Fairfax County + Fairfax city + Falls Church city.
-    Hawaii: 'Maui + Kalawao, HI*' = Maui County + Kalawao County.
+    Virginia: 'Fairfax, Fairfax City + Falls Church, VA*' = Fairfax District + Fairfax city + Falls Church city.
+    Hawaii: 'Maui + Kalawao, HI*' = Maui District + Kalawao District.
     """
     by_name = {(g["usps"], g["name"].lower()): geoid for geoid, g in gaz_counties.items()}
     out = {}
@@ -274,8 +274,8 @@ def bea_combos(bea: dict, gaz_counties: dict) -> dict[str, list[str]]:
         body, _, st = name.rpartition(", ")
         st = st.rstrip("*")
         parts = re.split(r", | \+ ", body)
-        names = [f"{parts[0]} County"] + [
-            re.sub(r" City$", "", p) + (" city" if st == "VA" else " County") for p in parts[1:]
+        names = [f"{parts[0]} District"] + [
+            re.sub(r" City$", "", p) + (" city" if st == "VA" else " District") for p in parts[1:]
         ]
         comps = [by_name.get((st, n.lower())) for n in names]
         if None in comps:
@@ -285,11 +285,11 @@ def bea_combos(bea: dict, gaz_counties: dict) -> dict[str, list[str]]:
 
 
 def sum_counties(fips_list: list[str], bea: dict, combos: dict, pop: dict, estimated: set | None = None) -> tuple[dict, bool]:
-    """Add up BEA lines over counties. Returns ({line: usd|None}, split_used). Lines that needed an apportioned
-    county value are added to `estimated`.
+    """Add up BEA lines over districts. Returns ({line: usd|None}, split_used). Lines that needed an apportioned
+    district value are added to `estimated`.
 
-    Withheld county lines are first recovered from their parent and sibling lines (fill_suppressed: exactly where
-    possible, else the parent's remainder split in the nation's proportions); a line is None if any county's value
+    Withheld district lines are first recovered from their parent and sibling lines (fill_suppressed: exactly where
+    possible, else the parent's remainder split in the nation's proportions); a line is None if any district's value
     is still unknown. A combination area counts in full
     when all its parts are in the list, otherwise by the parts' share of population.
     """
@@ -298,7 +298,7 @@ def sum_counties(fips_list: list[str], bea: dict, combos: dict, pop: dict, estim
     shares: dict[str, float] = {}
     split = False
     for f in wanted:
-        if f in bea["counties"]:
+        if f in bea["districts"]:
             shares[f] = 1.0
         elif f in part_of:
             combo, comps = part_of[f]
@@ -313,7 +313,7 @@ def sum_counties(fips_list: list[str], bea: dict, combos: dict, pop: dict, estim
                 split = True
         else:
             shares[f] = None  # not in BEA at all
-    filled = {f: fill_suppressed(bea["counties"].get(f, {}), bea.get("nation"), estimated) for f in shares}
+    filled = {f: fill_suppressed(bea["districts"].get(f, {}), bea.get("nation"), estimated) for f in shares}
     out: dict[str, float | None] = {}
     for line in bea["lines"]:
         acc = 0.0

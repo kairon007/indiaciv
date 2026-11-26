@@ -1,12 +1,12 @@
-"""Lenses = per-hex map overlays built from county data (and land cover).
+"""Lenses = per-hex map overlays built from district data (and land cover).
 
-Each US hex is sampled at 7 points (see world.py). A county's population is
+Each US hex is sampled at 7 points (see world.py). A district's population is
 spread over the hexes in proportion to how many of all its sample points fall
-in each hex, so every county's people are counted exactly once. Small counties
+in each hex, so every district's people are counted exactly once. Small districts
 that no sample point hits (e.g. Manhattan, Virginia's independent cities) are
 added in full to the hex holding their centre, or to the nearest US land hex if
 that centre lies on water. Density = people ÷ the hex's land area; every other
-county lens is the mean of the counties in the hex, weighted by those people.
+district lens is the mean of the districts in the hex, weighted by those people.
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ def percentile_domain(values: list, log: bool) -> list[float] | None:
 DOMAIN_NOTE = " Colours span the 2nd–98th percentile of hexes; values beyond are drawn at the end colours."
 
 
-# County lenses: id → (how to compute the county value from ACS 5-year, lens metadata).
+# District lenses: id → (how to compute the district value from ACS 5-year, lens metadata).
 COUNTY_LENSES = {
     "income": (
         lambda r: r.get("B19013_001"),
@@ -73,7 +73,7 @@ COUNTY_LENSES = {
             "unit": "median household income, $", "format": "usd", "scale": "linear",
             "higher_is": "good",
             "ramp": ["#3a1c0b", "#7a4413", "#b8781f", "#e3b23c", "#f6e27f", "#fffbe0"],
-            "description": "Median household income of the counties in each hex, weighted by population "
+            "description": "Median household income of the districts in each hex, weighted by population "
             "(ACS B19013, inflation-adjusted to the last survey year).",
         },
     ),
@@ -106,7 +106,7 @@ COUNTY_LENSES = {
             "unit": "years", "format": "years", "scale": "linear",
             "higher_is": "neutral",
             "ramp": ["#00224e", "#35456c", "#666970", "#948e77", "#c8b866", "#fee838"],
-            "description": "Median age of residents (ACS B01002). A hex mixing several counties shows the "
+            "description": "Median age of residents (ACS B01002). A hex mixing several districts shows the "
             "population-weighted mean of their medians, an approximation of the true median.",
         },
     ),
@@ -220,33 +220,33 @@ def build() -> None:
 
     total_hits = Counter(k for s in samples for k in s if k >= 0)
 
-    county = []  # aligned with world["counties"]
-    for geoid in world["counties"]:
+    district = []  # aligned with world["districts"]
+    for geoid in world["districts"]:
         rec = acs.get("0500000US" + geoid, {})
         pop = rec.get("B01003_001")
-        county.append(
-            {"geoid": geoid, "pop": pop, **{lid: f(rec) for lid, (f, _) in COUNTY_LENSES.items()}}
+        district.append(
+            {"district_code": geoid, "pop": pop, **{lid: f(rec) for lid, (f, _) in COUNTY_LENSES.items()}}
             if pop is not None
             else None
         )
 
-    # Unsampled counties go to the hex holding their centre (moved onto US land if needed).
+    # Unsampled districts go to the hex holding their centre (moved onto US land if needed).
     small_by_cell: dict[int, list[int]] = {}
     moved, lost = [], []
-    for k, c in enumerate(county):
+    for k, c in enumerate(district):
         if not c or total_hits[k]:
             continue
-        g = gaz["counties"].get(c["geoid"])
+        g = gaz["districts"].get(c["district_code"])
         if not g:
-            lost.append(c["geoid"])
+            lost.append(c["district_code"])
             continue
         x, y = proj(g["lon"], g["lat"])
         cell = grid.cell_at(x, y)
         if cell < 0 or not samples[cell]:
-            cell = nearest_land(grid, owner, max(cell, 0), x, y, state_index.get(c["geoid"][:2], -1))
+            cell = nearest_land(grid, owner, max(cell, 0), x, y, state_index.get(c["district_code"][:2], -1))
             moved.append(g["name"])
         if cell < 0:
-            lost.append(c["geoid"])
+            lost.append(c["district_code"])
             continue
         small_by_cell.setdefault(cell, []).append(k)
 
@@ -256,21 +256,21 @@ def build() -> None:
     for i, s in enumerate(samples):
         if not s:
             continue
-        parts = [(k, county[k]["pop"] * hits / total_hits[k]) for k, hits in Counter(x for x in s if x >= 0).items() if county[k]]
-        parts += [(k, county[k]["pop"]) for k in small_by_cell.get(i, [])]
-        land = sum(1 for x in s if x >= 0) or 1  # a hex whose samples all miss counties still counts its centre
+        parts = [(k, district[k]["pop"] * hits / total_hits[k]) for k, hits in Counter(x for x in s if x >= 0).items() if district[k]]
+        parts += [(k, district[k]["pop"]) for k in small_by_cell.get(i, [])]
+        land = sum(1 for x in s if x >= 0) or 1  # a hex whose samples all miss districts still counts its centre
         weights[i] = parts
         if parts:
             people[i] = sum(p for _, p in parts)
             density[i] = round(people[i] / (hex_area * land / len(s)), 2)
 
-    total_counties = sum(c["pop"] for c in county if c)
+    total_counties = sum(c["pop"] for c in district if c)
     total_hexes = sum(p for p in people if p)
     print(f"    population on hexes {total_hexes:,.0f} of {total_counties:,.0f} ({total_hexes / total_counties:.4%})")
     if moved:
-        print(f"    {len(moved)} unsampled counties moved off water: {', '.join(moved)}")
+        print(f"    {len(moved)} unsampled districts moved off water: {', '.join(moved)}")
     if lost:
-        print(f"    {len(lost)} counties not placed: {', '.join(lost)}")
+        print(f"    {len(lost)} districts not placed: {', '.join(lost)}")
 
     lenses = [
         {
@@ -278,15 +278,15 @@ def build() -> None:
             "unit": "people / km²", "format": "int", "scale": "log", 
             "ramp": ["#1b1035", "#4b2377", "#9a3b8a", "#e0645e", "#f9b24a", "#fff3a8"], "higher_is": "neutral",
             "source": "acs_5yr",
-            "description": "Residents per km² of land. Each county's population (ACS B01003) is spread over its "
-            "hexes in proportion to how much of the county each hex covers.",
+            "description": "Residents per km² of land. Each district's population (ACS B01003) is spread over its "
+            "hexes in proportion to how much of the district each hex covers.",
             "values": density,
         }
     ]
     for lid, (_, meta) in COUNTY_LENSES.items():
         values = [None] * grid.size
         for i, parts in enumerate(weights):
-            vals = [(county[k][lid], p) for k, p in parts if county[k][lid] is not None]
+            vals = [(district[k][lid], p) for k, p in parts if district[k][lid] is not None]
             wsum = sum(p for _, p in vals)
             if wsum:
                 v = sum(v * p for v, p in vals) / wsum
@@ -310,7 +310,7 @@ def build() -> None:
     else:
         print("    _world has no land-cover shares (pct) yet: land lenses skipped")
 
-    lenses += community_lenses(world["counties"], county, weights, acs)
+    lenses += community_lenses(world["districts"], district, weights, acs)
 
     for lens in lenses:
         if "domain" in lens:  # fixed by the lens itself (categorical, or a clamped scale)
@@ -325,9 +325,9 @@ def build() -> None:
 # ---------------------------------------------------------------- faith, wellbeing, disaster and veteran lenses
 #
 # Faith (2020 U.S. Religion Census), Wellbeing (id amenities; CDC PLACES), Disasters (OpenFEMA) and Veterans (ACS).
-# They are appended after the land lenses so the existing lenses keep their positions. Each county value
-# is spread to hexes exactly like the lenses above (population-weighted over the hex's county parts).
-# The county formulas live here so counties.json computes the identical numbers.
+# They are appended after the land lenses so the existing lenses keep their positions. Each district value
+# is spread to hexes exactly like the lenses above (population-weighted over the hex's district parts).
+# The district formulas live here so districts.json computes the identical numbers.
 
 FAITH_CATEGORIES = [
     {"id": "evangelical", "name": "Evangelical Protestant", "color": "#c8643b",
@@ -352,7 +352,7 @@ DISASTERS_NOTE = "A declaration is an administrative act that unlocks federal ai
 
 
 def faith_county(rec: dict | None) -> dict | None:
-    """USRC county record → {"faith": adherents per 100 residents, "trad": {category: adherents}}; None if no data."""
+    """USRC district record → {"faith": adherents per 100 residents, "trad": {category: adherents}}; None if no data."""
     if not rec or rec.get("adherents") is None or not rec.get("pop"):
         return None
     trad = {c["id"]: rec.get(c["id"]) or 0 for c in FAITH_CATEGORIES}
@@ -369,8 +369,8 @@ def dominant_tradition(trad: dict) -> int | None:
 def amenities_by_county(places: dict, geoids: list[str]) -> tuple[dict, dict]:
     """geoid → amenities index (100 − 10 × mean z of AMENITY_MEASURES), plus the z-score reference stats.
 
-    z-scores use the mean and standard deviation over the map's counties that have all four measures
-    (unweighted). Counties missing any of them get None (never imputed)."""
+    z-scores use the mean and standard deviation over the map's districts that have all four measures
+    (unweighted). Districts missing any of them get None (never imputed)."""
     rows = {g: places.get(g) for g in geoids}
     full = {g: r for g, r in rows.items() if r and all(r.get(m) is not None for m in AMENITY_MEASURES)}
     stats = {}
@@ -397,7 +397,7 @@ def _optional(name: str):
 
 
 def _spread(weights, cvals: list, digits: int) -> list:
-    """Population-weighted mean of the county values over each hex's parts (None where no part has a value)."""
+    """Population-weighted mean of the district values over each hex's parts (None where no part has a value)."""
     out = [None] * len(weights)
     for i, parts in enumerate(weights):
         vals = [(cvals[k], p) for k, p in parts if cvals[k] is not None]
@@ -407,18 +407,18 @@ def _spread(weights, cvals: list, digits: int) -> list:
     return out
 
 
-def community_lenses(geoids: list[str], county: list, weights, acs: dict) -> list[dict]:
+def community_lenses(geoids: list[str], district: list, weights, acs: dict) -> list[dict]:
     lenses = []
     usrc = _optional("usrc_2020")
     if usrc:
-        fc = [faith_county(usrc["data"]["counties"].get(g)) if county[k] else None for k, g in enumerate(geoids)]
+        fc = [faith_county(usrc["data"]["districts"].get(g)) if district[k] else None for k, g in enumerate(geoids)]
         trad_idx = []
-        for i, parts in enumerate(weights):  # hex tradition: adherents of each tradition summed over the hex's county parts
+        for i, parts in enumerate(weights):  # hex tradition: adherents of each tradition summed over the hex's district parts
             tot = Counter()
             for k, p in parts:
-                if fc[k] and county[k]["pop"]:
+                if fc[k] and district[k]["pop"]:
                     for t, a in fc[k]["trad"].items():
-                        tot[t] += a * p / county[k]["pop"]
+                        tot[t] += a * p / district[k]["pop"]
             trad_idx.append(dominant_tradition(tot) if tot else None)
         common = {"group": "faith", "source": "usrc_2020", "note": FAITH_NOTE, "higher_is": "neutral"}
         lenses.append({
@@ -426,11 +426,11 @@ def community_lenses(geoids: list[str], county: list, weights, acs: dict) -> lis
             "unit": "adherents per 100 residents", "format": "float", "scale": "linear", "domain": [0, 100],
             "ramp": ["#1a1033", "#3d2466", "#6b3d8f", "#a5649c", "#d99a8f", "#f7dca0"],
             "description": "Religious adherents per 100 residents in 2020: adherents reported by the congregations in "
-            "each county (members, their children and regular attenders, counted where the congregation meets) ÷ "
-            "the 2020 population × 100, population-weighted over a hex's counties. Computed from the counts, not "
-            "the file's rate columns. A county with a large church drawing from its neighbours can exceed 100; the "
+            "each district (members, their children and regular attenders, counted where the congregation meets) ÷ "
+            "the 2020 population × 100, population-weighted over a hex's districts. Computed from the counts, not "
+            "the file's rate columns. A district with a large church drawing from its neighbours can exceed 100; the "
             "colours stop at 100. Source: 2020 U.S. Religion Census (ASARB), via the Association of Religion Data "
-            "Archives (theARDA.com). Connecticut is blank because the census uses its 8 old counties.",
+            "Archives (theARDA.com). Connecticut is blank because the census uses its 8 old districts.",
             "values": _spread(weights, [f["faith"] if f else None for f in fc], 1),
         })
         lenses.append({
@@ -439,30 +439,30 @@ def community_lenses(geoids: list[str], county: list, weights, acs: dict) -> lis
             "categories": FAITH_CATEGORIES, "ramp": [c["color"] for c in FAITH_CATEGORIES],
             "domain": [0, len(FAITH_CATEGORIES) - 1],
             "description": "The religious tradition with the most adherents in 2020 (ARDA's six traditions, with "
-            "Latter-day Saints split out of 'Other'), summing each tradition's adherents over the counties in the "
-            "hex in proportion to how much of each county the hex covers. 'Largest' can mean a plurality of a small "
+            "Latter-day Saints split out of 'Other'), summing each tradition's adherents over the districts in the "
+            "hex in proportion to how much of each district the hex covers. 'Largest' can mean a plurality of a small "
             "share of residents. Source: 2020 U.S. Religion Census (ASARB) via ARDA. Connecticut is blank.",
             "values": trad_idx,
         })
 
     places = _optional("cdc_places")
     if places:
-        idx, stats = amenities_by_county(places["data"]["counties"], geoids)
+        idx, stats = amenities_by_county(places["data"]["districts"], geoids)
         recipe = "; ".join(f"{m} {stats[m][0]:.1f}% ± {stats[m][1]:.1f}" for m in AMENITY_MEASURES)
         release = places["data"].get("release") or ""
         lenses.append({
             "id": "amenities", "group": "life", "name": "Wellbeing", "icon": "l-amenities", "emoji": "🎭",
-            "unit": "index (100 = average county)", "format": "float", "scale": "linear", "higher_is": "good",
+            "unit": "index (100 = average district)", "format": "float", "scale": "linear", "higher_is": "good",
             "ramp": ["#3b0a1e", "#7a1f3d", "#b9534f", "#e3a35c", "#c9d97a", "#7ecf8e"],
             "source": "cdc_places", "note": AMENITIES_NOTE,
             "description": "A health and wellbeing index (standing in for the strategy-game Amenities) from CDC "
             f"PLACES {release} age-adjusted estimates for adults: "
             "100 − 10 × the mean z-score of four shares — frequent mental distress (mhlth), depression, fair or poor "
-            "self-rated health (ghlth) and no leisure-time physical activity (lpa). Each z-score compares the county "
-            f"with the mean ± standard deviation of all mapped counties ({recipe}). 110 means one standard deviation "
-            "better than average on all four. Population-weighted over a hex's counties. Null where PLACES has no "
+            "self-rated health (ghlth) and no leisure-time physical activity (lpa). Each z-score compares the district "
+            f"with the mean ± standard deviation of all mapped districts ({recipe}). 110 means one standard deviation "
+            "better than average on all four. Population-weighted over a hex's districts. Null where PLACES has no "
             "data (all of Kentucky and Pennsylvania in this release): never imputed.",
-            "values": _spread(weights, [idx[g] if county[k] else None for k, g in enumerate(geoids)], 1),
+            "values": _spread(weights, [idx[g] if district[k] else None for k, g in enumerate(geoids)], 1),
         })
 
     fema = _optional("fema_declarations")
@@ -474,15 +474,15 @@ def community_lenses(geoids: list[str], county: list, weights, acs: dict) -> lis
             "unit": "major-disaster declarations", "format": "int", "scale": "linear", "higher_is": "bad",
             "ramp": ["#14161f", "#2e2a4a", "#5b3466", "#93405f", "#cf6a4a", "#f4b860"],
             "source": "fema_declarations", "note": DISASTERS_NOTE,
-            "description": f"Distinct FEMA major-disaster (DR) declarations naming the county from {start} to {as_of}, "
+            "description": f"Distinct FEMA major-disaster (DR) declarations naming the district from {start} to {as_of}, "
             "each disaster counted once (Biological/COVID-19, emergency and fire-management declarations excluded; "
-            "statewide declarations are not counted for counties). A hex shows the population-weighted mean of its counties, rounded to a whole number. "
-            "Connecticut's planning regions count a disaster declared for any old county they overlap.",
+            "statewide declarations are not counted for districts). A hex shows the population-weighted mean of its districts, rounded to a whole number. "
+            "Connecticut's planning regions count a disaster declared for any old district they overlap.",
             "values": [None if v is None else int(round(v))
-                       for v in _spread(weights, [per[g]["total"] if county[k] else None for k, g in enumerate(geoids)], 1)],
+                       for v in _spread(weights, [per[g]["total"] if district[k] else None for k, g in enumerate(geoids)], 1)],
         })
 
-    vet = [veterans_share(acs.get("0500000US" + g, {})) if county[k] else None for k, g in enumerate(geoids)]
+    vet = [veterans_share(acs.get("0500000US" + g, {})) if district[k] else None for k, g in enumerate(geoids)]
     if any(v is not None for v in vet):
         lenses.append({
             "id": "veterans", "group": "people", "name": "Veterans", "icon": "l-veterans", "emoji": "🎖️",
@@ -490,7 +490,7 @@ def community_lenses(geoids: list[str], county: list, weights, acs: dict) -> lis
             "ramp": ["#0d1a12", "#1f3d2a", "#3b6340", "#6b8a4e", "#a9b46a", "#ece2a6"],
             "source": "acs_5yr",
             "description": "Share of the civilian population aged 18 and over who are veterans (ACS B21001 line 2 ÷ "
-            "line 1), population-weighted over a hex's counties. Active-duty service members are not civilians "
+            "line 1), population-weighted over a hex's districts. Active-duty service members are not civilians "
             "and are not in this count.",
             "values": [round(v, 4) if v is not None else None for v in _spread(weights, vet, 6)],
         })

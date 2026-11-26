@@ -10,7 +10,7 @@ by state, and the Encampment rule for cities. Writes web/data/military.json (loa
 * States: DMDC personnel by duty state and service; OLDCC defense spending (contracts, grants, payroll).
 * Cities: the Encampment tier from installations in the metro plus ACS armed forces by residence.
 
-Also home to `Locator` (lon/lat → map km, US land cell, county, metro), shared with wonders.py.
+Also home to `Locator` (lon/lat → map km, US land cell, district, metro), shared with wonders.py.
 """
 
 from __future__ import annotations
@@ -137,9 +137,9 @@ RANGE_RULE = (f"The {RANGES_N} largest MIRTA boundaries in the lower 48 (by area
 AF_SHARE_MIN, AF_COUNT_MIN, AF_COUNT_SHARE, FORTRESS_SHARE = 0.01, 2000, 0.003, 0.03
 TIER_WEIGHT = {"major": 4, "base": 1, "site": 0}
 CITY_RULE = ("A metro gets an Encampment when (a) an active non-Guard MIRTA installation of tier 'major' or 'base' "
-             "(not a small reserve centre or office) lies in one of its member counties, or one of the restricted "
+             "(not a small reserve centre or office) lies in one of its member districts, or one of the restricted "
              "ranges covers one of its hexes, and (b) residents in the armed forces (ACS 5-year B23025_006, by place "
-             "of residence, summed over the member counties) are at least "
+             "of residence, summed over the member districts) are at least "
              f"{AF_SHARE_MIN:.0%} of the population 16 and over, or at least {AF_COUNT_MIN:,} and at least "
              f"{AF_COUNT_SHARE:.1%}. Tier: 'fortress' at {FORTRESS_SHARE:.0%} or more, otherwise 'garrison'. 'naval' "
              "when the metro's qualifying Navy and Marine Corps installations outweigh its Army and Air Force ones, "
@@ -149,7 +149,7 @@ CAVEATS = ("Installation points and boundaries: DoD MIRTA (not every DoD site is
            "DoD). No per-base personnel figure is published, so bases are sized by area, not troops, plus a short curated "
            "list of flagship bases on small land. Personnel are by "
            "duty state (DMDC), excluding classified data and most deployed or temporary-duty personnel. Contract "
-           "dollars follow the place of performance (OLDCC), not where bases are. Armed forces by county count where "
+           "dollars follow the place of performance (OLDCC), not where bases are. Armed forces by district count where "
            "service members live (ACS). Seven Army posts carry the names the Army restored in June 2025 (Fort Hood, "
            "Fort Polk, Fort Rucker, Fort Gordon, Fort Lee, Fort A.P. Hill, Fort Pickett); MIRTA FY2025 still uses "
            "their 2023 names, which the data keeps alongside.")
@@ -159,7 +159,7 @@ CAVEATS = ("Installation points and boundaries: DoD MIRTA (not every DoD site is
 
 
 class Locator:
-    """lon/lat → (x, y, US land cell) and map km → county GEOID / metro id / state abbr."""
+    """lon/lat → (x, y, US land cell) and map km → district GEOID / metro id / state abbr."""
 
     def __init__(self, world: dict):
         self.world = world
@@ -167,22 +167,22 @@ class Locator:
         self.grid = HexGrid(**world["grid"])
         self.owner = world["owner"]
         bounds = load_interim("census_boundaries")
-        abbr_of = {s["fips"]: s["abbr"] for s in bounds["states"]}
+        abbr_of = {s["code"]: s["abbr"] for s in bounds["states"]}
         self.abbrs = [abbr_of.get(f) for f in world["states"]]
         self.mapped = {a for a in self.abbrs if a}
         self.state_names = {s["name"].upper(): s["abbr"] for s in bounds["states"]}
         self.abbr_by_fips = abbr_of
-        keep = self.county_set = set(world["counties"])
+        keep = self.county_set = set(world["districts"])
         self.county_ids, shapes = [], []
-        for c in bounds["counties"]:
-            if c["geoid"] in keep:
-                self.county_ids.append(c["geoid"])
+        for c in bounds["districts"]:
+            if c["district_code"] in keep:
+                self.county_ids.append(c["district_code"])
                 shapes.append(Shape([[self.proj(lon, lat) for lon, lat in ring] for ring in c["rings"]]))
         self.county_index = ShapeIndex(shapes, 100.0)
-        self.counties_by_name = bounds["counties"]
+        self.counties_by_name = bounds["districts"]
         cities = json.loads((WEB_DATA / "cities.json").read_text())
         self.cities = {c["id"]: c for c in cities}
-        self.cbsa_of = {g: code for code, geoids in load_interim("cbsa_delineation")["counties"].items()
+        self.cbsa_of = {g: code for code, geoids in load_interim("cbsa_delineation")["districts"].items()
                         if code in self.cities for g in geoids}
 
     def land_cell(self, x: float, y: float, rings: int = 1) -> int:
@@ -210,17 +210,17 @@ class Locator:
         k = self.county_index.locate(x, y)
         if k >= 0:
             return self.county_ids[k]
-        if cell is not None and cell >= 0 and self.world["county"][cell] >= 0:  # just offshore: the hex's county
-            return self.world["counties"][self.world["county"][cell]]
+        if cell is not None and cell >= 0 and self.world["district"][cell] >= 0:  # just offshore: the hex's district
+            return self.world["districts"][self.world["district"][cell]]
         return None
 
-    def state_of(self, county: str | None, cell: int, filed: str | None = None) -> str | None:
-        """The filed state if it is mapped, else the county's state, else the cell owner's. (wonders.py passes the
-        publisher's state; military.py passes none, so the point's own county decides.)"""
+    def state_of(self, district: str | None, cell: int, filed: str | None = None) -> str | None:
+        """The filed state if it is mapped, else the district's state, else the cell owner's. (wonders.py passes the
+        publisher's state; military.py passes none, so the point's own district decides.)"""
         if filed and filed in self.mapped:
             return filed
-        if county and self.abbr_by_fips.get(county[:2]) in self.mapped:
-            return self.abbr_by_fips[county[:2]]
+        if district and self.abbr_by_fips.get(district[:2]) in self.mapped:
+            return self.abbr_by_fips[district[:2]]
         return self.abbrs[self.owner[cell]] if cell >= 0 and self.owner[cell] >= 0 else None
 
     def covered_cells(self, shapes: list[Shape]) -> list[int]:
@@ -335,7 +335,7 @@ def installations(loc: Locator, mirta: dict):
         cells = loc.covered_cells(shapes[k]) if shapes.get(k) and a and a >= 200 else None
         if cells == []:
             cells = None
-        county = loc.county_at(*loc.proj(p["lon"], p["lat"]), cell)
+        district = loc.county_at(*loc.proj(p["lon"], p["lat"]), cell)
         comp = p["component"]
         curated = k in flagships
         tier = _tier(a, comp, curated)
@@ -345,9 +345,9 @@ def installations(loc: Locator, mirta: dict):
         out.append({
             "id": base_id if ids[base_id] == 1 else f"{base_id}-{ids[base_id]}",
             "name": p["site"], "component": comp, "joint": bool(p["joint"]), "status": p["status"], "tier": tier,
-            "curated": curated, "area_km2": a, "cells": cells, "x": xs, "y": ys, "cell": cell, "county": county,
-            "cbsa": loc.cbsa_of.get(county) if county else None,
-            "state": loc.state_of(county, cell),  # where the point is, not where MIRTA files it
+            "curated": curated, "area_km2": a, "cells": cells, "x": xs, "y": ys, "cell": cell, "district": district,
+            "mr": loc.cbsa_of.get(district) if district else None,
+            "state": loc.state_of(district, cell),  # where the point is, not where MIRTA files it
             "state_filed": p["state"],
         })
     found = {_key(i["name"], i["component"]) for i in out}
@@ -405,21 +405,21 @@ def ranges(loc: Locator, shapes, area, poly_meta, inst_by_key) -> list[dict]:
 
 def _county_key(name: str) -> str:
     n = " ".join(name.lower().replace(".", "").split())
-    for suf in (" city and borough", " census area", " municipality", " borough", " county", " parish"):
+    for suf in (" city and borough", " census area", " municipality", " borough", " district", " parish"):
         if n.endswith(suf):
             return n[: -len(suf)]
     return n
 
 
 def _match_counties(loc: Locator) -> dict[tuple[str, str], str | None]:
-    """(state abbr, normalised county name) → GEOID on the map (None when ambiguous)."""
-    world = set(loc.world["counties"])
+    """(state abbr, normalised district name) → GEOID on the map (None when ambiguous)."""
+    world = set(loc.world["districts"])
     out: dict = {}
     for c in loc.counties_by_name:
-        if c["geoid"] not in world:
+        if c["district_code"] not in world:
             continue
         k = (loc.abbr_by_fips.get(c["state_fips"]), _county_key(c["name"]))
-        out[k] = None if k in out and out[k] != c["geoid"] else c["geoid"]
+        out[k] = None if k in out and out[k] != c["district_code"] else c["district_code"]
     return out
 
 
@@ -447,12 +447,12 @@ def states_block(loc: Locator, dmdc: dict, oldcc: dict):
             unmatched.append(name)
             continue
         tops = []
-        for c in oldcc["counties"].get(name, []):
-            geoid = match.get((abbr, _county_key(c["county"])))
+        for c in oldcc["districts"].get(name, []):
+            geoid = match.get((abbr, _county_key(c["district"])))
             county_total += 1
             county_hits += geoid is not None
-            nm = c["county"]
-            tops.append({"name": nm, "county": geoid, "contracts": _r(c["contracts"])})
+            nm = c["district"]
+            tops.append({"name": nm, "district": geoid, "contracts": _r(c["contracts"])})
         out.setdefault(abbr, {})["spending"] = {
             "total": _r(rec["total"]), "contracts": _r(rec["contracts"]), "grants": _r(rec["grants"]),
             "payroll": _r(rec["payroll"]),
@@ -482,13 +482,13 @@ def acs_sum(acs: dict, geoids, key: str):
 def cities_block(loc: Locator, inst: list[dict], rngs: list[dict], acs: dict) -> dict:
     by_county = defaultdict(list)
     for i in inst:
-        if i["status"] == "act" and i["component"] not in GUARD and i["tier"] != "site" and i["county"]:
-            by_county[i["county"]].append(i)
+        if i["status"] == "act" and i["component"] not in GUARD and i["tier"] != "site" and i["district"]:
+            by_county[i["district"]].append(i)
     range_cells = {c: r for r in rngs for c in r["cells"]}
     inst_by_id = {i["id"]: i for i in inst}
     out = {}
     for cid, city in loc.cities.items():
-        members = city.get("counties") or []
+        members = city.get("districts") or []
         sites = [i for g in members for i in by_county.get(g, [])]
         for c in city.get("footprint") or []:
             r = range_cells.get(c)
@@ -578,7 +578,7 @@ def build() -> None:
     print(f"    renamed {renamed} rows to their current official names (2025 Army renames)")
     print(f"    {len(rngs)} ranges ({sum(len(r['cells']) for r in rngs)} hexes); {len(cities)} Encampment cities "
           f"({sum(c['tier'] == 'fortress' for c in cities.values())} fortress)")
-    print(f"    {len(states)} states; OLDCC top counties matched to the map {hits}/{total}"
+    print(f"    {len(states)} states; OLDCC top districts matched to the map {hits}/{total}"
           + (f"; unmatched state names {unmatched}" if unmatched else ""))
 
 
@@ -606,7 +606,7 @@ def check(web_dir) -> list[tuple[str, str]]:
     g = world.get("grid") or {}
     n_cells = (g.get("cols") or 0) * (g.get("rows") or 0)
     owner = world.get("owner") or []
-    counties = {c["geoid"] for c in world.get("counties") or []}
+    districts = {c["district_code"] for c in world.get("districts") or []}
     city_ids = {c["id"] for c in cities}
 
     def cell_ok(c):
@@ -639,10 +639,10 @@ def check(web_dir) -> list[tuple[str, str]]:
             bad.append(f"{tag}: cells must be null or a non-empty list of US land cells")
         if not cell_ok(i.get("cell")) or not _is_num(i.get("x")) or not _is_num(i.get("y")):
             bad.append(f"{tag}: bad cell/x/y")
-        if i.get("county") is not None and counties and i["county"] not in counties:
-            bad.append(f"{tag}: county {i['county']} not in world.json")
-        if i.get("cbsa") is not None and city_ids and i["cbsa"] not in city_ids:
-            bad.append(f"{tag}: cbsa {i['cbsa']} not in cities.json")
+        if i.get("district") is not None and districts and i["district"] not in districts:
+            bad.append(f"{tag}: district {i['district']} not in world.json")
+        if i.get("mr") is not None and city_ids and i["mr"] not in city_ids:
+            bad.append(f"{tag}: mr {i['mr']} not in cities.json")
     for r in d.get("ranges") or []:
         if not r.get("cells") or not all(cell_ok(c) for c in r["cells"]) or not _is_num(r.get("area_km2")):
             bad.append(f"range {r.get('id')!r}: needs area_km2 and non-empty US land cells")
@@ -662,8 +662,8 @@ def check(web_dir) -> list[tuple[str, str]]:
             if s.get("pct_gdp") is not None and not 0 <= s["pct_gdp"] <= 1:
                 bad.append(f"state {abbr}: pct_gdp must be a 0..1 share")
             for c in s.get("top_counties") or []:
-                if c.get("county") is not None and counties and c["county"] not in counties:
-                    bad.append(f"state {abbr}: top county {c['county']} not in world.json")
+                if c.get("district") is not None and districts and c["district"] not in districts:
+                    bad.append(f"state {abbr}: top district {c['district']} not in world.json")
     for cid, c in (d.get("cities") or {}).items():
         if city_ids and cid not in city_ids:
             bad.append(f"city {cid}: not in cities.json")

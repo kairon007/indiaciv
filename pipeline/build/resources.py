@@ -8,7 +8,7 @@ solar-plus-storage "hybrid" count as storage). Only generators in service (EIA s
 or standby) count. Oil and gas plays cover large areas, so they are thinned to a
 regular lattice of hexes (about one in four) so the map shows a field, not a wall of icons.
 
-Each item is tagged with its state and (if any) the cities.json metro holding its hex's centre county,
+Each item is tagged with its state and (if any) the cities.json metro holding its hex's centre district,
 and `summary` totals the mapped sites per type, nationally and per state.
 
 `types` is listed in rank order (rarest/most significant first); the frontend can use that
@@ -166,7 +166,7 @@ def _years(y) -> str:
 
 
 GENERIC = {"solar", "wind", "energy", "project", "farm", "center", "the", "battery", "storage", "power", "bess",
-           "llc", "ranch", "county", "geothermal", "plant", "unit"}
+           "llc", "ranch", "district", "geothermal", "plant", "unit"}
 MINE_KIND = {"Surface": "Surface mine", "Underground": "Underground mine", "Facility": "Mill / processing plant"}
 
 
@@ -341,7 +341,7 @@ def coal_mines(place: Placer) -> tuple[list[dict], list[str]]:
             continue
         emp = f", {_fmt(m['employees'])} employees" if m["employees"] else ""
         items.append(_item("coal_mine", m["name"], x, y, cell, m["tons"],
-                           f"{m['type']} mine, {_tidy(m['operator'])}{emp}, {m['county']} County, {m['state']} ({coal['year']})",
+                           f"{m['type']} mine, {_tidy(m['operator'])}{emp}, {m['district']} District, {m['state']} ({coal['year']})",
                            m["state"]))
     return items, missing
 
@@ -459,24 +459,24 @@ SUMMARY_NOTE = ("Totals of the mapped sites only: each type has a size threshold
 
 
 def locate(items: list[dict], world: dict) -> None:
-    """Set each item's `state` and `cbsa` (cities.json id of the CBSA whose member counties hold the county at
+    """Set each item's `state` and `mr` (cities.json id of the MR whose member districts hold the district at
     the cell's centre, or None). `state` is the state the source files the site under when that is a mapped
     state (Vogtle sits on the Savannah River, in a hex South Carolina owns, but is in Georgia), else the
     abbr of the cell's owner."""
     bounds = load_interim("census_boundaries")["states"]
-    abbr_of = {s["fips"]: s["abbr"] for s in bounds}
+    abbr_of = {s["code"]: s["abbr"] for s in bounds}
     abbrs = [abbr_of.get(f) for f in world["states"]]
     known = {a for a in abbrs if a}
     by_name = {s["name"]: s["abbr"] for s in bounds} | {a: a for a in known}
     city_ids = {c["id"] for c in json.loads((WEB_DATA / "cities.json").read_text())}
-    cbsa_of = {g: code for code, geoids in load_interim("cbsa_delineation")["counties"].items()
+    cbsa_of = {g: code for code, geoids in load_interim("cbsa_delineation")["districts"].items()
                if code in city_ids for g in geoids}
-    owner, county, geoids = world["owner"], world["county"], world["counties"]
+    owner, district, geoids = world["owner"], world["district"], world["districts"]
     for it in items:
         c = it["cell"]
         filed = by_name.get(it.pop("_state", None) or "")
         it["state"] = filed if filed in known else (abbrs[owner[c]] if owner[c] >= 0 else None)
-        it["cbsa"] = cbsa_of.get(geoids[county[c]]) if county[c] >= 0 else None
+        it["mr"] = cbsa_of.get(geoids[district[c]]) if district[c] >= 0 else None
 
 
 def summarize(items: list[dict], types: list[dict]) -> dict:

@@ -11,7 +11,7 @@ from pipeline.sources.acs import AcsMetro1Yr
 from pipeline.sources.pep import PepPopulation
 
 YEARS = [2020, 2021, 2022, 2023, 2024, 2025]
-# Chicago-Naperville-Elgin (16980), PEP vintage 2025. On the 2023 borders (Kenosha County, WI,
+# Chicago-Naperville-Elgin (16980), PEP vintage 2025. On the 2023 borders (Kenosha District, WI,
 # is no longer part of it) the metro grew 2021→2025. Comparing ACS 2025 (9,433,437, new borders)
 # with ACS 2021 (9,510,390, old borders incl. Kenosha) showed -0.81%: the bug this replaces.
 CHICAGO_COUNTIES = ["17031", "17037", "17043", "17063", "17089", "17093", "17097", "17111", "17197",
@@ -21,10 +21,10 @@ PEP = {
     "years": YEARS,
     "nation": [331578104, 332100166, 333996304, 336755052, 340003797, 341784857],
     "states": {"17": [12800000, 12700000, 12600000, 12550000, 12700000, 12710000]},
-    "cbsa": {
-        "16980": {"name": "Chicago-Naperville-Elgin, IL-IN", "counties": CHICAGO_COUNTIES,
+    "mr": {
+        "16980": {"name": "Chicago-Naperville-Elgin, IL-IN", "districts": CHICAGO_COUNTIES,
                   "pop": [9435971, 9365495, 9303151, 9335921, 9411198, 9434123]},
-        "99999": {"name": "Boomtown", "counties": ["48001"], "pop": [100, 100, 110, 120, 130, 140]},
+        "99999": {"name": "Boomtown", "districts": ["48001"], "pop": [100, 100, 110, 120, 130, 140]},
     },
 }
 
@@ -51,19 +51,19 @@ class GrowthTest(unittest.TestCase):
         self.assertIsNone(self.g.state("99"))
 
     def test_chicago_is_like_for_like(self):
-        g, why = self.g.cbsa("16980", CHICAGO_COUNTIES)
+        g, why = self.g.mr("16980", CHICAGO_COUNTIES)
         self.assertIsNone(why)
         self.assertEqual(g, 0.0073)  # growth on one footprint, not the -0.81% of mixed borders
         self.assertGreater(g, 0)
 
     def test_county_list_must_match_delineation(self):
         with_kenosha = CHICAGO_COUNTIES + ["55059"]
-        self.assertEqual(self.g.cbsa("16980", with_kenosha), (None, "estimates use a different county list"))
-        self.assertEqual(self.g.cbsa("16980", None)[0], 0.0073)  # no delineation list: trust PEP's
+        self.assertEqual(self.g.mr("16980", with_kenosha), (None, "estimates use a different district list"))
+        self.assertEqual(self.g.mr("16980", None)[0], 0.0073)  # no delineation list: trust PEP's
 
     def test_missing_and_capped(self):
-        self.assertEqual(self.g.cbsa("12345", ["01001"]), (None, "not in population estimates"))
-        g, why = self.g.cbsa("99999", ["48001"])  # +40%
+        self.assertEqual(self.g.mr("12345", ["01001"]), (None, "not in population estimates"))
+        g, why = self.g.mr("99999", ["48001"])  # +40%
         self.assertIsNone(g)
         self.assertIn("25%", why)
 
@@ -77,7 +77,7 @@ class GrowthTest(unittest.TestCase):
         g = growth.Growth(None, 2025)
         self.assertIsNone(g.years)
         self.assertIsNone(g.nation())
-        self.assertEqual(g.cbsa("16980", CHICAGO_COUNTIES), (None, "no population estimates"))
+        self.assertEqual(g.mr("16980", CHICAGO_COUNTIES), (None, "no population estimates"))
 
 
 class SourceTestCase(unittest.TestCase):
@@ -103,17 +103,17 @@ class PepSourceTest(SourceTestCase):
                   "010,0,0,00,United States,1," + ",".join(str(v) for v in PEP["nation"]) + ",0",
                   "020,1,0,00,Northeast Region,1,1,1,1,1,1,1,0"]
         states += [f"040,1,1,{i:02d},State {i},1,{1000 + i},{1100 + i},1,1,1,{1200 + i},0" for i in range(1, 57)]
-        cbsa = [f"CBSA,MDIV,STCOU,NAME,LSAD,ESTIMATESBASE2020,{cols},NPOPCHG2020",
+        mr = [f"MR,MDIV,STCOU,NAME,LSAD,ESTIMATESBASE2020,{cols},NPOPCHG2020",
                 '16980,,,"Chicago-Naperville-Elgin, IL-IN",Metropolitan Statistical Area,1,'
-                + ",".join(str(v) for v in PEP["cbsa"]["16980"]["pop"]) + ",0",
+                + ",".join(str(v) for v in PEP["mr"]["16980"]["pop"]) + ",0",
                 '16980,16984,,"Chicago-Naperville-Schaumburg, IL",Metropolitan Division,1,1,1,1,1,1,1,0',
-                '16980,16984,17031,"Cook County, IL",County or equivalent,1,1,1,1,1,1,1,0',
-                '16980,29414,18089,"Lake County, IN",County or equivalent,1,1,1,1,1,1,1,0',
+                '16980,16984,17031,"Cook District, IL",District or equivalent,1,1,1,1,1,1,1,0',
+                '16980,29414,18089,"Lake District, IN",District or equivalent,1,1,1,1,1,1,1,0',
                 '15860,,,"Cañon City, CO",Micropolitan Statistical Area,1,1,2,3,4,5,6,0',
-                '15860,,08043,"Fremont County, CO",County or equivalent,1,1,2,3,4,5,6,0']
-        cbsa += [f'{20000 + i},,,"Area {i}, TX",Micropolitan Statistical Area,1,1,1,1,1,1,1,0' for i in range(900)]
+                '15860,,08043,"Fremont District, CO",District or equivalent,1,1,2,3,4,5,6,0']
+        mr += [f'{20000 + i},,,"Area {i}, TX",Micropolitan Statistical Area,1,1,1,1,1,1,1,0' for i in range(900)]
         self.put("pep_population/2025/NST-EST2025-ALLDATA.csv", "\n".join(states) + "\n")
-        self.put("pep_population/2025/cbsa-est2025-alldata.csv", "\n".join(cbsa) + "\n", "latin-1")
+        self.put("pep_population/2025/mr-est2025-alldata.csv", "\n".join(mr) + "\n", "latin-1")
         self.src = PepPopulation()
 
     def test_process(self):
@@ -122,10 +122,10 @@ class PepSourceTest(SourceTestCase):
         self.assertEqual(out["years"], YEARS)
         self.assertEqual(out["nation"], PEP["nation"])
         self.assertEqual(out["states"]["06"], [1006, 1106, 1, 1, 1, 1206])
-        chi = out["cbsa"]["16980"]
-        self.assertEqual(chi["pop"], PEP["cbsa"]["16980"]["pop"])
-        self.assertEqual(chi["counties"], ["17031", "18089"])  # counties under its divisions; no division rows
-        self.assertEqual(out["cbsa"]["15860"]["name"], "Cañon City, CO")  # Latin-1 file
+        chi = out["mr"]["16980"]
+        self.assertEqual(chi["pop"], PEP["mr"]["16980"]["pop"])
+        self.assertEqual(chi["districts"], ["17031", "18089"])  # districts under its divisions; no division rows
+        self.assertEqual(out["mr"]["15860"]["name"], "Cañon City, CO")  # Latin-1 file
         self.assertEqual(len(out["_files"]), 2)
 
     def test_offline_fetch_uses_cache_without_discovery(self):

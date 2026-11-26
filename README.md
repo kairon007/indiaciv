@@ -21,7 +21,7 @@ by a small Python pipeline that uses only the standard library, from public down
   </tr>
   <tr>
     <td><img src="docs/images/rockies.jpg" alt="The Rockies and the Colorado Plateau: snow-capped ranges, mesas, the Great Basin, Denver and Salt Lake City"></td>
-    <td><img src="docs/images/lens-income.jpg" alt="The income lens: every county coloured by median household income"></td>
+    <td><img src="docs/images/lens-income.jpg" alt="The income lens: every district coloured by median household income"></td>
   </tr>
 </table>
 
@@ -39,7 +39,7 @@ by a small Python pipeline that uses only the standard library, from public down
 - **Wonders.** 52 wonders, each chosen by a published rule: the most-visited national parks, the R1 universities
   with the most R&D, and a set of landmarks.
 - **Trade routes.** The largest interstate freight flows between metro areas (FAF5) are drawn as caravan arcs.
-- **Lenses.** Colour every county by income, degrees, poverty, growth, broadband, homeownership, land cover, faith,
+- **Lenses.** Colour every district by income, degrees, poverty, growth, broadband, homeownership, land cover, faith,
   wellbeing, disasters, veterans and more. The legend is a histogram you can brush, and it states the caveats.
 - **City View.** Click a city:
   - Its **citizens** appear as rows of little figures by occupation, age, commute, education and origin, so
@@ -50,7 +50,7 @@ by a small Python pipeline that uses only the standard library, from public down
   - It also shows GDP by industry, the workforce, resource sites, peer cities and the metro's hexes on the map.
 - **Advisors.** Docked dashboards for Energy & Resources, Economy, People, Prosperity & Housing, Knowledge, Land,
   Military, Commerce and Culture, each linked both ways with the map. The **Explorer** turns any column of
-  states, metros or 3,100+ counties into a table and a scatter plot, and highlights your selection on the map.
+  states, metros or 3,100+ districts into a table and a scatter plot, and highlights your selection on the map.
 - **Sharing and navigation.**
   - Every view has a link (the URL hash holds it), and share images are rendered off-screen.
   - Search with `/`; press `?` for keyboard help.
@@ -168,13 +168,13 @@ files, URLs, checksums and caveats.
 
 | Source | Publisher | Used for |
 |---|---|---|
-| Cartographic boundaries 2023, 1:20M | U.S. Census Bureau | Land vs. water, state borders, county lookup |
-| Gazetteer 2024 | U.S. Census Bureau | City locations, county land area |
-| CBSA delineation files, July 2023 | Census / OMB | Metro member counties, principal cities |
+| Cartographic boundaries 2023, 1:20M | U.S. Census Bureau | Land vs. water, state borders, district lookup |
+| Gazetteer 2024 | U.S. Census Bureau | City locations, district land area |
+| MR delineation files, July 2023 | Census / OMB | Metro member districts, principal cities |
 | American Community Survey 1-year (2025) | U.S. Census Bureau | City and state yields and panels, citizens, the national top bar |
-| American Community Survey 5-year (2024) | U.S. Census Bureau | County lenses, veterans |
+| American Community Survey 5-year (2024) | U.S. Census Bureau | District lenses, veterans |
 | Population estimates (vintage 2025) | U.S. Census Bureau | Population growth, yearly metro population |
-| CAGDP2, GDP by county and industry | Bureau of Economic Analysis | Gold yield (GDP), GDP by industry |
+| CAGDP2, GDP by district and industry | Bureau of Economic Analysis | Gold yield (GDP), GDP by industry |
 | ETOPO1 via ERDDAP | NOAA NCEI | Relief, hill-shading, ocean depth |
 | NLCD 2021 | USGS / MRLC | Land cover |
 | Natural Earth 1:50m and 1:10m | Natural Earth | Neighbouring countries, lakes, rivers, roads, railroads |
@@ -182,7 +182,7 @@ files, URLs, checksums and caveats.
 | Mine-level coal production | Energy Information Administration | Coal mines |
 | Mines data set | Mine Safety and Health Administration | Mine locations, metal mines |
 | Tight oil & shale gas plays | Energy Information Administration | Oil and gas resources |
-| QCEW annual averages by county | Bureau of Labor Statistics | Districts and city-type badges |
+| QCEW annual averages by district | Bureau of Labor Statistics | Districts and city-type badges |
 | Principal Ports of the United States | U.S. Army Corps of Engineers | Ports |
 | Enplanements, all-cargo data, NASR | Federal Aviation Administration | Airports |
 | Freight Analysis Framework FAF5 | FHWA / BTS | Trade routes |
@@ -194,7 +194,7 @@ files, URLs, checksums and caveats.
 | IPEDS directory and enrollment | NCES, Department of Education | Universities |
 | HERD Survey | National Science Foundation (NCSES) | Universities ranked by R&D |
 | 2020 U.S. Religion Census | ASARB, distributed by ARDA | Faith lenses |
-| PLACES county data | CDC | Wellbeing lens |
+| PLACES district data | CDC | Wellbeing lens |
 | Disaster Declarations Summaries | FEMA (OpenFEMA) | Disasters lens |
 | Billion-Dollar Weather and Climate Disasters | NOAA NCEI | Billion-dollar disasters by state |
 
@@ -226,10 +226,10 @@ in code. This project is not affiliated with or endorsed by any game publisher.
 
 ## Ideas
 
-- A county-level elections lens.
+- A district-level elections lens.
 - Alaska and Hawaii insets, so the whole country is on the map.
 - USDA crops as agricultural resources.
-- A county "Specialisation" lens from `districts.json`.
+- A district "Specialisation" lens from `city_sectors.json`.
 - A time slider: yearly population (2020 onwards) is already in `cities.json`, and BEA has GDP history.
 
 Forks and experiments are welcome.

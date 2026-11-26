@@ -52,7 +52,7 @@ class EIACoal(Source):
                 "msha_id": r["MSHA ID"].split(".")[0].zfill(7),
                 "name": r["Mine Name"],
                 "state": r["Mine State"],
-                "county": r["Mine County"],
+                "district": r["Mine District"],
                 "type": r["Mine Type"],
                 "operator": r["Operating Company"],
                 "region": r["Coal Supply Region"],

@@ -12,7 +12,7 @@ from ..core.source import Source, SourceInfo
 from ._resource_util import download_checked
 
 SERVICE = "https://mapservices.nps.gov/arcgis/rest/services/cultural_resources/nrhp_locations/MapServer"
-FIELDS = "NRIS_Refnum,RESNAME,ResType,City,County,State,CertDate"
+FIELDS = "NRIS_Refnum,RESNAME,ResType,City,District,State,CertDate"
 POINTS_Q = SERVICE + f"/0/query?where=Is_NHL%3D%27X%27&outFields={FIELDS}&outSR=4326&f=geojson"
 POLYS_Q = (SERVICE + f"/1/query?where=Is_NHL%3D%27X%27&outFields={FIELDS}&maxAllowableOffset=0.0005"
            "&geometryPrecision=5&outSR=4326&f=geojson")
@@ -37,7 +37,7 @@ class NHLandmarks(Source):
         homepage="https://www.nps.gov/subjects/nationalhistoriclandmarks/index.htm",
         license="Public domain (U.S. Government work); restricted sites are excluded by NPS",
         description="Locations of National Historic Landmarks, the nationally significant subset of the National "
-        "Register, with reference number, name, type, city, county, state and certification date. The public GIS "
+        "Register, with reference number, name, type, city, district, state and certification date. The public GIS "
         "copy is incomplete; there is no measure of importance or popularity, so any landmark chosen from it is an "
         "editorial pick.",
         used_for=["Wonders: the small curated set of iconic landmarks (positions)"],
@@ -61,7 +61,7 @@ class NHLandmarks(Source):
                     continue
                 cert = (p.get("CertDate") or "").strip()
                 out[ref] = {"ref": ref, "name": " ".join((p.get("RESNAME") or "").split()),
-                            "type": p.get("ResType"), "city": p.get("City"), "county": p.get("County"),
+                            "type": p.get("ResType"), "city": p.get("City"), "district": p.get("District"),
                             "state": (p.get("State") or "").strip().upper() or None,
                             "designated": cert[:4] if cert[:4].isdigit() else None,
                             "lon": round(c[0], 5), "lat": round(c[1], 5), "geometry": kind}

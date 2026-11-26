@@ -657,7 +657,7 @@ const RAW = {
     ],
   },
 
-  // ---- districts (districts.json catalog `icon` ids)
+  // ---- districts (city_sectors.json catalog `icon` ids)
   'd-campus': {
     bg: '#2c5a9a',
     paths: [
@@ -838,7 +838,7 @@ const RAW = {
     ],
   },
 
-  // ---- county lenses
+  // ---- district lenses
   'l-faith': {
     bg: '#5a3a7a',
     paths: [

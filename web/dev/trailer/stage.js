@@ -17,7 +17,7 @@ import { OCEAN_BG } from "../../js/render/map.js";
 import { createModel } from "../../js/ext/layers/model.js";
 import { makeLayers } from "../../js/ext/layers/layers.js";
 import { buildModel, placeDistricts } from "../../js/ext/cityView/model.js";
-import { cityDistricts, badgeOf } from "../../js/ext/cityView/districts.js";
+import { cityDistricts, badgeOf } from "../../js/ext/cityView/city_sectors.js";
 import { createMapLayer } from "../../js/ext/cityView/mapLayer.js";
 import { formatLensTick } from "../../js/ui/lenses.js";
 
@@ -59,7 +59,7 @@ export async function loadStage(base = "../data/") {
   // The small slice of the app API that the renderer, the layers and the City View map layer read.
   const overlays = [];
   const app = {
-    data: { ...data, counties: null }, w, cam, state, cityById, lensById,
+    data: { ...data, districts: null }, w, cam, state, cityById, lensById,
     registerOverlay(o) { overlays.push(o); overlays.sort((a, b) => (a.z ?? 0) - (b.z ?? 0)); return () => {}; },
     requestDraw() {}, invalidate() {},
     staticLayers: () => layers,

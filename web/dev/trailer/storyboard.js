@@ -5,7 +5,7 @@
 export const CONFIG = {
   title: "The United States",
   subtitle: "as a strategy game — built from real public data",
-  url: "karpathy.ai/usaciv", // shown big on the end card ("" shows the cta line instead)
+  url: "example.invalid/indiaciv", // shown big on the end card ("" shows the cta line instead)
   cta: "Open source · link below", // shown on the end card instead while url is empty ("" hides the line)
 };
 
@@ -13,7 +13,7 @@ import {
   titleCard, endCard, caption, chip, lensLegend, cityPanel, caravans, routeGlow, pulseRing, vignette, darken,
   win, smooth, easeInOut, lerp, clamp01,
 } from "./overlays.js";
-import { badgeOf, cityDistricts } from "../../js/ext/cityView/districts.js";
+import { badgeOf, cityDistricts } from "../../js/ext/cityView/city_sectors.js";
 
 export const FPS = 30;
 export const W = 1920, H = 1080;
@@ -269,7 +269,7 @@ export function buildStoryboard(stage, cfg = CONFIG) {
   const specLabel = spec ? groups.find((g) => g.key === spec.key)?.label : null;
   const badge = badgeOf(data.districts, sj.id);
   const dists = cityDistricts(data.districts, data.military, sj.id).slice(0, 2);
-  // The district's own location quotient: the same number its map plaque shows (≥ when suppressed counties make
+  // The district's own location quotient: the same number its map plaque shows (≥ when suppressed districts make
   // it a lower bound), and the leading industry inside it by name.
   const lqLine = (d) => {
     if (d.lq == null) return d.subName || "";

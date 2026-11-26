@@ -1,5 +1,5 @@
 // Military advisor ("General"): DoD installations and ranges (MIRTA), troops by state (DMDC), defense dollars by state
-// (OLDCC), garrison metros, and veterans and armed-forces residents by county (ACS, counties.json).
+// (OLDCC), garrison metros, and veterans and armed-forces residents by district (ACS, districts.json).
 import { esc, fin, el as mk } from "../core/util.js";
 import { int, pct, money, count3, dollars } from "../core/fmt.js";
 import { stackedBars, sizeLegend, swatchLegend } from "../core/charts.js";
@@ -38,7 +38,7 @@ export async function mount(ctx) {
     el.innerHTML = `<p class="adv-empty pad">military.json is not built, so the General has nothing to report.</p>`;
     return {};
   }
-  const { states: stLevel, metros, counties } = data.levels;
+  const { states: stLevel, metros, districts } = data.levels;
   const comps = (mil.components || []).map((c) => ({ ...c, color: COMP_COLOR[c.id] || "#9a9aa8", short: COMP_SHORT[c.id] || c.name }));
   const compById = new Map(comps.map((c) => [c.id, c]));
   const insts = (mil.installations || []).map((it, i) => ({ ...it, key: it.id || String(i) }));
@@ -69,7 +69,7 @@ export async function mount(ctx) {
   el.appendChild(mapRow);
   const afLens = () => countyLens(data, "armed_forces_pct", {
     name: "Armed forces residents", emoji: "🎖️", ramp: STEEL_RAMP,
-    description: "Active-duty service members among residents aged 16+, by county, counted where they live (ACS 5-year B23025). Each hex takes the county at its centre.",
+    description: "Active-duty service members among residents aged 16+, by district, counted where they live (ACS 5-year B23025). Each hex takes the district at its centre.",
   });
   const perResLens = () => stateLens(data, "def-per-resident", (abbr) => mil.states?.[abbr]?.spending?.per_resident ?? null, {
     name: "Defense $ per resident", emoji: "💵", format: "usd", unit: "$ per resident", ramp: SPEND_RAMP, source: "oldcc_spending",
@@ -80,7 +80,7 @@ export async function mount(ctx) {
     options: [
       { value: "terrain", label: "Terrain", lens: () => null },
       ...(app.lensById?.get("veterans") ? [{ value: "veterans", label: "Veterans", lens: () => "veterans" }] : []),
-      ...(counties ? [{ value: "af", label: "Troops at home", lens: afLens }] : []),
+      ...(districts ? [{ value: "af", label: "Troops at home", lens: afLens }] : []),
       { value: "dollars", label: "$ per resident", lens: perResLens },
     ],
   });
@@ -224,15 +224,15 @@ export async function mount(ctx) {
       ${p ? `<p class="adv-note"><b>Active duty by service:</b> ${branch.filter(([, v]) => fin(v) && v > 0).map(([k, v]) => `${esc(k)} ${int(v)}`).join(" · ")}. DoD civilians: ${int(p.civilian?.total)}.</p>` : ""}
       ${sp ? `<p class="adv-note"><b>Where the money goes:</b> contracts ${money(sp.contracts)}, payroll ${money(sp.payroll)}, grants ${money(sp.grants)}.</p>` : ""}
       ${sp?.top_vendors?.length ? `<p class="adv-note"><b>Top contractors:</b> ${sp.top_vendors.map((v) => `${esc(v.name)} ${money(v.contracts)}`).join(" · ")}</p>` : ""}
-      ${sp?.top_counties?.length ? `<h4 class="adv-h4">Contract dollars by county</h4><div class="adv-chiplist">${sp.top_counties.map((c, i) => `<button type="button" class="adv-mini" data-county="${i}"${c.county ? "" : " disabled title=\"Not a county on the map (old Connecticut counties, Alaska, Hawaii)\""}>${esc(c.name)} <b>${money(c.contracts)}</b></button>`).join("")}</div>` : ""}
+      ${sp?.top_counties?.length ? `<h4 class="adv-h4">Contract dollars by district</h4><div class="adv-chiplist">${sp.top_counties.map((c, i) => `<button type="button" class="adv-mini" data-district="${i}"${c.district ? "" : " disabled title=\"Not a district on the map (old Connecticut districts, Alaska, Hawaii)\""}>${esc(c.name)} <b>${money(c.contracts)}</b></button>`).join("")}</div>` : ""}
     </div>`;
-    detail.querySelectorAll("[data-county]").forEach((b) => {
-      const c = sp.top_counties[+b.dataset.county];
-      const row = c.county ? counties?.byKey.get(c.county) : null;
+    detail.querySelectorAll("[data-district]").forEach((b) => {
+      const c = sp.top_counties[+b.dataset.district];
+      const row = c.district ? districts?.byKey.get(c.district) : null;
       if (!row) return;
-      b.addEventListener("pointerenter", () => link.hover(rowsHighlight(counties, [row])));
+      b.addEventListener("pointerenter", () => link.hover(rowsHighlight(districts, [row])));
       b.addEventListener("pointerleave", () => link.hover(null));
-      b.addEventListener("click", () => counties.focus(row));
+      b.addEventListener("click", () => districts.focus(row));
     });
   }
 
@@ -275,17 +275,17 @@ export async function mount(ctx) {
   // --- veterans -------------------------------------------------------------------------------------------------
   const vBody = section(el, {
     title: "Veterans and troops at home",
-    note: `Civilian veterans 18+ and active-duty residents 16+, counted where they live (${esc(vint.acs || data.countyVintage)}). State and metro shares are summed counts ÷ summed bases of their counties.`,
+    note: `Civilian veterans 18+ and active-duty residents 16+, counted where they live (${esc(vint.acs || data.countyVintage)}). State and metro shares are summed counts ÷ summed bases of their districts.`,
   });
   let vLevel = "states";
   const vCtl = mk("div", "adv-row");
   vBody.appendChild(vCtl);
   segmented(vCtl, {
     label: "Places", value: vLevel,
-    options: [{ value: "states", label: "States" }, { value: "metros", label: "Metros" }, ...(counties ? [{ value: "counties", label: "Counties" }] : [])],
+    options: [{ value: "states", label: "States" }, { value: "metros", label: "Metros" }, ...(districts ? [{ value: "districts", label: "Districts" }] : [])],
     onChange: (v) => { vLevel = v; vTable.setRows(vRows()); },
   });
-  const vRows = () => data.levels[vLevel].rows.filter((r) => fin(r.v.veterans_pct) && (vLevel !== "counties" || (r.v.population || 0) >= 10000));
+  const vRows = () => data.levels[vLevel].rows.filter((r) => fin(r.v.veterans_pct) && (vLevel !== "districts" || (r.v.population || 0) >= 10000));
   const vTable = createTable(vBody, {
     caption: "Veterans and armed forces", rank: true, maxHeight: 260, search: "Search places",
     columns: [
@@ -298,7 +298,7 @@ export async function mount(ctx) {
     onHover: (r) => link.hover(r ? rowsHighlight(data.levels[vLevel], [r]) : null),
     onClick: (r) => data.levels[vLevel].focus(r),
   });
-  vBody.insertAdjacentHTML("beforeend", `<p class="adv-note">Counties of 10,000+ people only (small-county estimates are noisy).</p>`);
+  vBody.insertAdjacentHTML("beforeend", `<p class="adv-note">Districts of 10,000+ people only (small-district estimates are noisy).</p>`);
 
   el.insertAdjacentHTML("beforeend", sourcesHtml(data, mil.sources || ["mirta", "dmdc_personnel", "oldcc_spending", "acs_5yr"], [
     esc(mil.caveats || ""),

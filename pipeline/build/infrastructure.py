@@ -232,12 +232,12 @@ def build_rail(grid, proj, owner, ne, foreign_idx):
 class Locator:
     def __init__(self, world, grid, proj):
         self.grid, self.proj, self.world = grid, proj, world
-        self.owner, self.county, self.geoids = world["owner"], world["county"], world["counties"]
+        self.owner, self.district, self.geoids = world["owner"], world["district"], world["districts"]
         bounds = load_interim("census_boundaries")["states"]
-        abbr_of = {s["fips"]: s["abbr"] for s in bounds}
+        abbr_of = {s["code"]: s["abbr"] for s in bounds}
         self.abbrs = [abbr_of.get(f) for f in world["states"]]
         city_ids = {c["id"] for c in json.loads((WEB_DATA / "cities.json").read_text())}
-        self.cbsa_of = {g: code for code, geoids in load_interim("cbsa_delineation")["counties"].items()
+        self.cbsa_of = {g: code for code, geoids in load_interim("cbsa_delineation")["districts"].items()
                         if code in city_ids for g in geoids}
 
     def land_cell(self, x, y, rings=SITE_RINGS) -> int:
@@ -265,10 +265,10 @@ class Locator:
         cell = self.land_cell(x, y)
         if cell < 0:
             return None
-        ci = self.county[cell]
+        ci = self.district[cell]
         geoid = self.geoids[ci] if ci >= 0 else None
-        return {"x": round(x, 1), "y": round(y, 1), "cell": cell, "county": geoid,
-                "cbsa": self.cbsa_of.get(geoid) if geoid else None, "state": self.abbrs[self.owner[cell]]}
+        return {"x": round(x, 1), "y": round(y, 1), "cell": cell, "district": geoid,
+                "mr": self.cbsa_of.get(geoid) if geoid else None, "state": self.abbrs[self.owner[cell]]}
 
 
 def build_ports(loc: Locator, usace: dict) -> list[dict]:
@@ -371,7 +371,7 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
     grid = _neighbours(world["grid"])
     owner = world.get("owner") or []
     n = grid.size
-    county_ids = {c["geoid"] for c in world.get("counties", [])}
+    county_ids = {c["district_code"] for c in world.get("districts", [])}
     cpath = Path(web_dir) / "cities.json"
     city_ids = {c["id"] for c in json.loads(cpath.read_text())} if cpath.exists() else None
     spath = Path(web_dir) / "sources.json"
@@ -424,10 +424,10 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
             if not all(isinstance(s.get(k), (int, float)) for k in ("x", "y")) or \
                     math.dist((cx, cy), (s["x"], s["y"])) > (SITE_RINGS + 1) * world["grid"]["radius"] * 2:
                 probs.append(f"{s.get('id')}: x/y far from its cell")
-            if s.get("county") is not None and county_ids and s["county"] not in county_ids:
-                probs.append(f"{s.get('id')}: unknown county {s['county']}")
-            if s.get("cbsa") is not None and city_ids is not None and s["cbsa"] not in city_ids:
-                probs.append(f"{s.get('id')}: unknown cbsa {s['cbsa']}")
+            if s.get("district") is not None and county_ids and s["district"] not in county_ids:
+                probs.append(f"{s.get('id')}: unknown district {s['district']}")
+            if s.get("mr") is not None and city_ids is not None and s["mr"] not in city_ids:
+                probs.append(f"{s.get('id')}: unknown mr {s['mr']}")
         ids = [s.get("id") for s in doc[key]]
         if len(ids) != len(set(ids)):
             probs.append("duplicate ids")
@@ -439,7 +439,7 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
         if probs:
             out.append(("FAIL", f"infrastructure.json {key}: {len(probs)} problems, e.g. {probs[:3]}"))
         else:
-            metro = sum(1 for s in doc[key] if s.get("cbsa"))
+            metro = sum(1 for s in doc[key] if s.get("mr"))
             out.append(("PASS", f"infrastructure.json {key}: {len(doc[key])} sites, {metro} in a mapped metro"))
     hubs = Counter(a.get("hub") for a in doc["airports"])
     out.append(("NOTE", "infrastructure.json airports by hub: " + ", ".join(f"{k or 'cargo-only'} {v}" for k, v in

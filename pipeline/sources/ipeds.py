@@ -51,7 +51,7 @@ class IPEDS(Source):
         publisher="U.S. Department of Education, National Center for Education Statistics (NCES)",
         homepage="https://nces.ed.gov/ipeds/datacenter/DataFiles.aspx",
         license="Public domain (U.S. Government work)",
-        description="The directory of every US college and university: name, location (coordinates, county and "
+        description="The directory of every US college and university: name, location (coordinates, district and "
         "metro), control, and the 2025 Carnegie research designation (R1 = very high research spending and "
         "doctorates), plus 12-month unduplicated headcount enrollment, which also counts online-only students.",
         used_for=["Wonders: research-university positions and R1 status", "University enrollment"],
@@ -90,15 +90,15 @@ class IPEDS(Source):
             if r.get("CYACTIVE", "1").strip() != "1":
                 continue
             uid = r["UNITID"].strip()
-            county = (r.get("COUNTYCD") or "").strip()
-            cbsa = (r.get("CBSA") or "").strip()
+            district = (r.get("COUNTYCD") or "").strip()
+            mr = (r.get("MR") or "").strip()
             undup, fte = enroll.get(uid, (None, None))
             inst[uid] = {
                 "name": " ".join(r["INSTNM"].split()),
                 "city": r.get("CITY", "").strip(),
                 "state": r.get("STABBR", "").strip(),
-                "county": county.zfill(5) if county.isdigit() and int(county) > 0 else None,
-                "cbsa": cbsa.zfill(5) if cbsa.isdigit() and int(cbsa) > 0 else None,
+                "district": district.zfill(5) if district.isdigit() and int(district) > 0 else None,
+                "mr": mr.zfill(5) if mr.isdigit() and int(mr) > 0 else None,
                 "lat": _float(r.get("LATITUDE")), "lon": _float(r.get("LONGITUD")),
                 "research": _int(r.get("CARNEGIERSCH")),
                 "control": _int(r.get("CONTROL")),

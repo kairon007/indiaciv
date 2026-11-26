@@ -205,7 +205,7 @@ def build() -> None:
     national["specialists"] = []
     out = {}
     for c in cities:
-        out[c["id"]] = full_row(acs["cbsa"].get(c["id"]), national, bool(c.get("metro")))
+        out[c["id"]] = full_row(acs["mr"].get(c["id"]), national, bool(c.get("metro")))
     groups = {name: [{k: v for k, v in g.items() if k != "_spec"} for g in gs] for name, gs in GROUPS.items()}
     year = acs.get("year")
     doc = {

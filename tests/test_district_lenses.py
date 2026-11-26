@@ -1,4 +1,4 @@
-"""County lenses: Faith (USRC 2020), Amenities (CDC PLACES), Disasters (OpenFEMA, NOAA), Veterans (ACS)."""
+"""District lenses: Faith (USRC 2020), Amenities (CDC PLACES), Disasters (OpenFEMA, NOAA), Veterans (ACS)."""
 
 import json
 import tempfile
@@ -57,10 +57,10 @@ class AmenitiesTest(unittest.TestCase):
 class DeclarationsTest(unittest.TestCase):
     fema = {
         "disasters": {
-            "1": {"state": "AL", "type": "Hurricane", "date": "2005-08-29", "counties": ["01001", "01003"], "statewide": False},
-            "2": {"state": "AL", "type": "Tornado", "date": "2011-04-28", "counties": ["01001"], "statewide": True},
-            "3": {"state": "CT", "type": "Snowstorm", "date": "2013-02-08", "counties": ["09001"], "statewide": False},
-            "4": {"state": "AK", "type": "Earthquake", "date": "2018-11-30", "counties": ["02020"], "statewide": False},
+            "1": {"state": "AL", "type": "Hurricane", "date": "2005-08-29", "districts": ["01001", "01003"], "statewide": False},
+            "2": {"state": "AL", "type": "Tornado", "date": "2011-04-28", "districts": ["01001"], "statewide": True},
+            "3": {"state": "CT", "type": "Snowstorm", "date": "2013-02-08", "districts": ["09001"], "statewide": False},
+            "4": {"state": "AK", "type": "Earthquake", "date": "2018-11-30", "districts": ["02020"], "statewide": False},
         },
         "ct_crosswalk": {"09001": ["09120", "09190"]},
     }
@@ -72,7 +72,7 @@ class DeclarationsTest(unittest.TestCase):
         self.assertEqual(per["01001"]["severe_storm"], 1)  # Tornado → severe storms & tornadoes
         self.assertEqual(per["01001"]["last_date"], "2011-04-28")
         self.assertEqual(per["01003"]["total"], 1)
-        for g in ("09120", "09190"):  # old Fairfield County → the planning regions overlapping it
+        for g in ("09120", "09190"):  # old Fairfield District → the planning regions overlapping it
             self.assertEqual(per[g]["winter"], 1)
         self.assertEqual(per["09110"]["total"], 0)
         self.assertIsNone(per["09110"]["last_date"])
@@ -106,11 +106,11 @@ class ChecksTest(unittest.TestCase):
             self.assertEqual({lv for lv, _ in lenses.check(tmp)}, {"NOTE"})
 
     def doc(self):
-        cols = ["geoid", "total", *disasters.TYPE_IDS, "last_date"]
+        cols = ["district_code", "total", *disasters.TYPE_IDS, "last_date"]
         return {
             "version": 1, "vintage": {}, "sources": ["fema_declarations", "noaa_billions"],
             "fema": {"window": ["2000-01-01", "2026-01-01"], "types": disasters.FEMA_TYPES,
-                     "counties": {"columns": cols, "rows": [["01001", 2, 1, 0, 0, 1, 0, 0, "2011-04-28"]]},
+                     "districts": {"columns": cols, "rows": [["01001", 2, 1, 0, 0, 1, 0, 0, "2011-04-28"]]},
                      "states": {"AL": {"total": 2, "statewide": 1, "by_type": {"hurricane": 1, "severe_storm": 1}}},
                      "recent": [{"date": "2026-01-01"}, {"date": "2025-06-01"}]},
             "noaa": {"years": [1980, 2024], "final": True, "states": {"AL": {}},
@@ -120,7 +120,7 @@ class ChecksTest(unittest.TestCase):
     def run_check(self, doc):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "disasters.json").write_text(json.dumps(doc))
-            (Path(tmp) / "world.json").write_text(json.dumps({"counties": [{"geoid": "01001", "name": "Autauga County"}]}))
+            (Path(tmp) / "world.json").write_text(json.dumps({"districts": [{"district_code": "01001", "name": "Autauga District"}]}))
             return disasters.check(tmp)
 
     def test_good_file_passes(self):
@@ -129,12 +129,12 @@ class ChecksTest(unittest.TestCase):
 
     def test_types_not_summing_to_total_fail(self):
         doc = self.doc()
-        doc["fema"]["counties"]["rows"][0][1] = 5
+        doc["fema"]["districts"]["rows"][0][1] = 5
         self.assertTrue(any(lv == "FAIL" for lv, _ in self.run_check(doc)))
 
     def test_wrong_county_order_fails(self):
         doc = self.doc()
-        doc["fema"]["counties"]["rows"][0][0] = "01003"
+        doc["fema"]["districts"]["rows"][0][0] = "01003"
         self.assertTrue(any(lv == "FAIL" for lv, _ in self.run_check(doc)))
 
 

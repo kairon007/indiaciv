@@ -1,41 +1,41 @@
-"""districts builder: county sums with suppression, location quotients, the district rule, badges and check()."""
+"""districts builder: district sums with suppression, location quotients, the district rule, badges and check()."""
 
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from pipeline.build import districts as D
+from pipeline.build import city_sectors as D
 
 OWNS = [1, 2, 3, 5]
 
 
 def priv(emp, wages=None, chg=0):
-    """A county entry with only private (own 5) jobs."""
+    """A district entry with only private (own 5) jobs."""
     return [0, 0, 0, [emp, wages if wages is not None else emp * 50000, chg]]
 
 
 def qcew():
-    """Nation of 1,000,000 jobs; metro A = counties 01001 + 01003, B = 02001 (inland)."""
+    """Nation of 1,000,000 jobs; metro A = districts 01001 + 01003, B = 02001 (inland)."""
     us_frac = {"31_33": 0.08, "3361": 0.006, "3344": 0.003, "483": 0.0005, "4883": 0.0007}
     us = {c: [None, None, None, None] for c in D.BY_ID["industrial_zone"]["naics"]}
     codes = {c for d in D.CATALOG for c in d["naics"] + list(d["sub"])}
     us = {c: [None, None, None, [int(1_000_000 * us_frac.get(c, 0.01)), 1, 0]] for c in codes}
-    counties = {c: {} for c in codes}
+    districts = {c: {} for c in codes}
     # A: 100,000 jobs; manufacturing 20,000 (LQ 2.5), autos 6,000 (LQ 10)
-    counties["31_33"]["01001"] = priv(15000)
-    counties["31_33"]["01003"] = [0, 0, 0, None]  # suppressed
-    counties["3361"]["01001"] = priv(6000, chg=1000)
-    counties["483"]["01001"] = priv(3000)
-    counties["4883"]["01001"] = priv(2000)
+    districts["31_33"]["01001"] = priv(15000)
+    districts["31_33"]["01003"] = [0, 0, 0, None]  # suppressed
+    districts["3361"]["01001"] = priv(6000, chg=1000)
+    districts["483"]["01001"] = priv(3000)
+    districts["4883"]["01001"] = priv(2000)
     # B: 50,000 jobs; plain-sized manufacturing (LQ 1.0) but semiconductors at LQ 8
-    counties["31_33"]["02001"] = priv(4000)
-    counties["3344"]["02001"] = priv(1200)
-    counties["483"]["02001"] = priv(3000)
+    districts["31_33"]["02001"] = priv(4000)
+    districts["3344"]["02001"] = priv(1200)
+    districts["483"]["02001"] = priv(3000)
     return {"year": 2025, "vintage": "BLS QCEW 2025 annual averages", "owns": OWNS, "us": us,
             "us_total": [1_000_000, 60_000_000_000, 0],
             "totals": {"01001": [80000, 4e9, 0], "01003": [20000, 1e9, 0], "02001": [50000, 2e9, 0], "02003": None},
-            "counties": counties, "codes": {c: c for c in codes}}
+            "districts": districts, "codes": {c: c for c in codes}}
 
 
 class MetricsTest(unittest.TestCase):
@@ -84,7 +84,7 @@ class RuleTest(unittest.TestCase):
 
     def test_specialty_needs_min_jobs(self):
         q = qcew()
-        q["counties"]["3344"]["02001"] = priv(400)
+        q["districts"]["3344"]["02001"] = priv(400)
         ds = D.evaluate(D.Metrics(q), ["02001"], 50000, wet=False)
         self.assertNotIn("industrial_zone", [d["id"] for d in ds])
 
@@ -140,16 +140,16 @@ class CheckTest(unittest.TestCase):
         return {"version": 1, "vintage": "v", "year": 2025, "sources": ["bls_qcew"], "rule": {"text": D.RULE_TEXT},
                 "catalog": D.CATALOG, "industries": {"3361": {"title": "x", "us_emp": 6000}},
                 "national": {"emp": 1_000_000, "avg_pay": 60000},
-                "cities": {"A": {"emp": 100000, "avg_pay": 50000, "counties": [2, 2],
+                "cities": {"A": {"emp": 100000, "avg_pay": 50000, "districts": [2, 2],
                                  "top": [{"naics": "3361", "emp": 6000, "lq": 10.0}],
                                  "districts": ds, "badge": D.badge_for(ds[0])},
                            "B": None},
-                "counties": {}}
+                "districts": {}}
 
     def run_check(self, doc, cities=None):
         with tempfile.TemporaryDirectory() as tmp:
             if doc is not None:
-                (Path(tmp) / "districts.json").write_text(json.dumps(doc))
+                (Path(tmp) / "city_sectors.json").write_text(json.dumps(doc))
             if cities is not None:
                 (Path(tmp) / "cities.json").write_text(json.dumps(cities))
             return D.check(Path(tmp))

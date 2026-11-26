@@ -26,7 +26,7 @@ INTERMEDIATE = "https://cacerts.digicert.com/DigiCertGlobalG2TLSRSASHA2562020CA1
 XLSX_LINK = re.compile(r'href="([^"]+?\.xlsx)"', re.I)
 
 SUMMARY = "15.All Stats, FY{fy}"
-COUNTIES = "2.Contract Spending by Cnty"
+DISTRICTS = "2.Contract Spending by Cnty"
 VENDORS = "3.Top Defense Vendors"
 
 
@@ -39,10 +39,10 @@ class OLDCCSpending(Source):
         license="U.S. Government work, public",
         description="DoD spending in each state for one fiscal year: contract obligations (by place of performance), "
         "grants, and payroll of civilians, active-duty members and Guard/Reserve, with the total as a share of state "
-        "GDP and per resident, plus the top 10 counties by contract spending and the top 10 contractors in each state. "
+        "GDP and per resident, plus the top 10 districts by contract spending and the top 10 contractors in each state. "
         "Contract dollars follow where the work is performed (e.g. Northern Virginia, Huntsville AL, Connecticut "
         "shipyards), not where bases are.",
-        used_for=["Military advisor: defense dollars by state", "Top defense-contract counties"],
+        used_for=["Military advisor: defense dollars by state", "Top defense-contract districts"],
     )
 
     def _cached(self):
@@ -116,11 +116,11 @@ class OLDCCSpending(Source):
                 total = rec
             else:
                 states[name] = rec
-        counties: dict[str, list] = {}
-        for r in xlsx_records(path, "County", COUNTIES):
-            st, cn, v = r.get("State", "").strip(), r.get("County", "").strip(), num(r.get(f"Spending FY{fy}"))
+        districts: dict[str, list] = {}
+        for r in xlsx_records(path, "District", DISTRICTS):
+            st, cn, v = r.get("State", "").strip(), r.get("District", "").strip(), num(r.get(f"Spending FY{fy}"))
             if st and cn:
-                counties.setdefault(st, []).append({"county": cn, "contracts": v})
+                districts.setdefault(st, []).append({"district": cn, "contracts": v})
         vendors: dict[str, list] = {}
         for r in xlsx_records(path, "Contractor", VENDORS):
             st, name, v = r.get("State", "").strip(), r.get("Contractor", "").strip(), num(r.get(f"Spending FY{fy}"))
@@ -131,4 +131,4 @@ class OLDCCSpending(Source):
         print(f"    OLDCC FY{fy}: {len(states)} states, total ${total['total'] / 1e9:,.1f}B" if total else
               f"    OLDCC FY{fy}: {len(states)} states")
         return {"vintage": f"OLDCC FY{fy}", "_files": [rel], "fiscal_year": fy, "states": states, "total": total,
-                "counties": counties, "vendors": vendors}
+                "districts": districts, "vendors": vendors}

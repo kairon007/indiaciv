@@ -1,4 +1,4 @@
-"""CDC PLACES: county data (GIS-friendly wide format), model-based estimates of adult health measures.
+"""CDC PLACES: district data (GIS-friendly wide format), model-based estimates of adult health measures.
 
 Uses the Socrata SODA /resource/ endpoint (the old rows.csv?accessType=DOWNLOAD export was deprecated in
 2026). Keeps the age-adjusted prevalence (`<measure>_adjprev`, percent of adults) of the measures the
@@ -36,17 +36,17 @@ MEASURES = {  # PLACES short name → label (all are % of adults 18+)
 class CdcPlaces(Source):
     info = SourceInfo(
         id="cdc_places",
-        title="PLACES: Local Data for Better Health, county data",
+        title="PLACES: Local Data for Better Health, district data",
         publisher="Centers for Disease Control and Prevention (CDC), Division of Population Health",
         homepage="https://www.cdc.gov/places/",
         license="Public domain (CDC; Socrata licence PUBLIC_DOMAIN)",
-        description="Model-based county estimates of adult health measures from the Behavioral Risk Factor "
+        description="Model-based district estimates of adult health measures from the Behavioral Risk Factor "
         "Surveillance System (mostly 2023 survey data in the 2025 release). They are small-area statistical "
-        "estimates, not direct counts or a happiness survey; small counties are pulled toward their state and "
+        "estimates, not direct counts or a happiness survey; small districts are pulled toward their state and "
         "demographic averages. Age-adjusted prevalences are used so places with older or younger populations "
         "compare fairly. The 2025 release has no core measures for Kentucky or Pennsylvania, and no "
         "social-needs measures (e.g. loneliness) for several states; those stay blank, never imputed.",
-        used_for=["Wellbeing lens (id amenities)", "County Explorer health columns"],
+        used_for=["Wellbeing lens (id amenities)", "District Explorer health columns"],
     )
 
     def fetch(self, force=False):
@@ -55,12 +55,12 @@ class CdcPlaces(Source):
             head = f.readline()
         if "countyfips" not in head:
             self.discard(FILE)
-            raise RuntimeError(f"{URL} did not return the PLACES county CSV (Socrata API may have changed)")
+            raise RuntimeError(f"{URL} did not return the PLACES district CSV (Socrata API may have changed)")
         self.download(META_URL, META, force=force)
 
     def process(self):
         text = (self.raw_dir / FILE).read_text(encoding="utf-8")
-        counties = {}
+        districts = {}
         for row in csv.DictReader(io.StringIO(text)):
             fips = (row.get("countyfips") or "").strip()
             if not (len(fips) == 5 and fips.isdigit()):
@@ -73,9 +73,9 @@ class CdcPlaces(Source):
                 except ValueError:
                     return None
 
-            counties[fips] = {"state": row.get("stateabbr"), **{m: val(m) for m in MEASURES}}
-        if len(counties) < 3000:
-            raise RuntimeError(f"{FILE}: only {len(counties)} counties (expected ~3,140; was $limit honoured?)")
+            districts[fips] = {"state": row.get("stateabbr"), **{m: val(m) for m in MEASURES}}
+        if len(districts) < 3000:
+            raise RuntimeError(f"{FILE}: only {len(districts)} districts (expected ~3,140; was $limit honoured?)")
         release, updated = None, None
         meta_path = self.raw_dir / META
         if meta_path.exists():
@@ -91,6 +91,6 @@ class CdcPlaces(Source):
             "rows_updated_at": updated,
             "unit": "percent of adults, age-adjusted",
             "measures": MEASURES,
-            "counties": counties,
+            "districts": districts,
             "_files": files,
         }

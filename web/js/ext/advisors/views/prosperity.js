@@ -13,7 +13,7 @@ const BIG_METRO = 500000;
 export function mount(ctx) {
   const { app, data, el, link } = ctx;
   const n = data.nat;
-  const { states, metros, counties } = data.levels;
+  const { states, metros, districts } = data.levels;
 
   el.insertAdjacentHTML("beforeend", tiles([
     { label: "Median income", value: dollars(n.median_income), sub: "per household" },
@@ -26,8 +26,8 @@ export function mount(ctx) {
   const aCtl = document.createElement("div");
   aCtl.className = "adv-row";
   aBody.appendChild(aCtl);
-  let level = counties ? "counties" : "metros";
-  segmented(aCtl, { label: "Places", value: level, options: [...(counties ? [{ value: "counties", label: "Counties" }] : []), { value: "metros", label: "Metros" }], onChange: (v) => { level = v; drawAfford(); } });
+  let level = districts ? "districts" : "metros";
+  segmented(aCtl, { label: "Places", value: level, options: [...(districts ? [{ value: "districts", label: "Districts" }] : []), { value: "metros", label: "Metros" }], onChange: (v) => { level = v; drawAfford(); } });
   for (const [id, label] of [["income", "Income lens"], ["home", "Home value lens"]]) {
     const b = lensButton(app, id, label);
     if (b) aCtl.appendChild(b);
@@ -35,7 +35,7 @@ export function mount(ctx) {
   const ratioDomain = [2, 10];
   const ratioColor = colorScale({ type: "seq", domain: ratioDomain, ramp: RAMPS.heat });
   const lv = () => data.levels[level];
-  const inc = (r) => (level === "counties" ? r.v.income : r.v.median_income);
+  const inc = (r) => (level === "districts" ? r.v.income : r.v.median_income);
   const ratioOf = (r) => (fin(r.v.home_value) && fin(inc(r)) && inc(r) > 0 ? r.v.home_value / inc(r) : null);
   const scatter = createScatter(aBody, {
     height: 310, points: [],
@@ -85,8 +85,8 @@ export function mount(ctx) {
 
   // --- poverty --------------------------------------------------------------------------------------------------
   let povHist = null;
-  if (counties) {
-    const pBody = section(el, { title: "Poverty", note: "Counties by the share of people below the official poverty line. Hover a bar to outline those counties; the table lists them all." });
+  if (districts) {
+    const pBody = section(el, { title: "Poverty", note: "Districts by the share of people below the official poverty line. Hover a bar to outline those districts; the table lists them all." });
     const pCtl = document.createElement("div");
     pCtl.className = "adv-row";
     pBody.appendChild(pCtl);
@@ -96,27 +96,27 @@ export function mount(ctx) {
     pBody.appendChild(pHost);
     const usPov = (() => {
       let a = 0, w = 0;
-      for (const r of counties.rows) if (fin(r.v.poverty) && fin(r.v.population)) { a += r.v.poverty * r.v.population; w += r.v.population; }
+      for (const r of districts.rows) if (fin(r.v.poverty) && fin(r.v.population)) { a += r.v.poverty * r.v.population; w += r.v.population; }
       return w ? a / w : null;
     })();
     povHist = histogram(pHost, {
-      values: counties.rows.map((r) => ({ key: r.key, v: r.v.poverty, w: r.v.population })), bins: 30, domain: [0, 0.45], height: 120,
-      fmt: (v) => fmtShort("pct", v), unitLabel: "counties", label: "Histogram of county poverty rates",
+      values: districts.rows.map((r) => ({ key: r.key, v: r.v.poverty, w: r.v.population })), bins: 30, domain: [0, 0.45], height: 120,
+      fmt: (v) => fmtShort("pct", v), unitLabel: "districts", label: "Histogram of district poverty rates",
       colorOf: (_, t) => colorScale({ type: "seq", domain: [0, 1], ramp: RAMPS.heat })(t),
       markers: fin(usPov) ? [{ v: usPov, label: `Lower 48 ${pct(usPov)}` }] : [],
-      onHover: (bin) => link.hover(bin ? rowsHighlight(counties, bin.keys.map((k) => counties.byKey.get(k)), { dim: true }) : null),
+      onHover: (bin) => link.hover(bin ? rowsHighlight(districts, bin.keys.map((k) => districts.byKey.get(k)), { dim: true }) : null),
     });
     const povTable = createTable(pBody, {
-      caption: "County poverty rates", rank: true, maxHeight: 240, rows: counties.rows.filter((r) => fin(r.v.poverty)), search: "Search counties",
+      caption: "District poverty rates", rank: true, maxHeight: 240, rows: districts.rows.filter((r) => fin(r.v.poverty)), search: "Search districts",
       columns: [
-        { key: "name", label: "County", align: "l", value: (r) => r.name, html: (r) => `${esc(r.name)} <span class="sub">${esc(r.sub)}</span>` },
+        { key: "name", label: "District", align: "l", value: (r) => r.name, html: (r) => `${esc(r.name)} <span class="sub">${esc(r.sub)}</span>` },
         { key: "population", label: "People", value: (r) => r.v.population, text: (r) => count3(r.v.population) },
         { key: "poverty", label: "Poverty", value: (r) => r.v.poverty, text: (r) => pct(r.v.poverty), bar: { max: 0.5, color: "rgba(232,119,74,.4)" } },
         { key: "income", label: "Income", value: (r) => r.v.income, text: (r) => money(r.v.income) },
       ],
       sort: { key: "poverty", dir: "desc" },
-      onHover: (r) => link.hover(r ? rowsHighlight(counties, [r]) : null),
-      onClick: (r) => counties.focus(r),
+      onHover: (r) => link.hover(r ? rowsHighlight(districts, [r]) : null),
+      onClick: (r) => districts.focus(r),
     });
     ctx.cleanup(() => povTable.destroy());
   }
@@ -156,11 +156,11 @@ export function mount(ctx) {
   drawU();
 
   el.insertAdjacentHTML("beforeend", sourcesHtml(data, ["acs_1yr", "acs_5yr"], [
-    `Metro and state figures are ${esc(data.vintage)}; county figures are ${esc(data.countyVintage)} (five years pooled) and run lower in fast-rising markets.`,
+    `Metro and state figures are ${esc(data.vintage)}; district figures are ${esc(data.countyVintage)} (five years pooled) and run lower in fast-rising markets.`,
     "Home values are owners' own estimates of what their home would sell for (ACS), not sale prices.",
     "Rent ÷ income compares two medians from different households; it is a rough guide, not the share of renters who are cost-burdened.",
     "Poverty uses the official federal thresholds, which are the same everywhere and do not adjust for local living costs.",
-    ...(data.countiesOffMap ? [`${int(data.countiesOffMap)} of the smallest counties are smaller than one hex, so selecting them outlines nothing on the map.`] : []),
+    ...(data.countiesOffMap ? [`${int(data.countiesOffMap)} of the smallest districts are smaller than one hex, so selecting them outlines nothing on the map.`] : []),
   ]));
 
   return {
@@ -169,8 +169,8 @@ export function mount(ctx) {
       const r = h.cell >= 0 ? l.rowAtCell(h.cell) : null;
       scatter.setHot(r ? r.key : null);
       affTable.setHot(r ? r.key : null);
-      if (povHist && counties) {
-        const c = h.cell >= 0 ? counties.rowAtCell(h.cell) : null;
+      if (povHist && districts) {
+        const c = h.cell >= 0 ? districts.rowAtCell(h.cell) : null;
         povHist.setHot(c ? povHist.binOf(c.v.poverty)?.i ?? null : null);
       }
     },

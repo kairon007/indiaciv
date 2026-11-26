@@ -12,9 +12,9 @@ Per-cell arrays have length `grid.cols * grid.rows`, with index `row * cols + co
   `data/raw/<id>/` that this processing actually used; the Almanac cites only those).
 * **Builders** (`pipeline/build/*.py`) are discovered automatically: a module with `REQUIRES`, `PRODUCES` and `build()`.
   They run in dependency order. Interims made by builders start with `_`. Helpers without `build()` (e.g. `yields.py`) are fine.
-* The **`_world` interim** (made by `world`) holds: `grid`, `projection` (`MapProjection` kwargs), `owner`, `county`,
-  `county_samples` (7 county indices per US cell, `[]` for other cells; sample 0 = centre), `states` (fips list, same order as
-  world.json states), `counties` (geoid list), `water`, `cover`, `pct` (same as world.json). Builders that need to know whether a
+* The **`_world` interim** (made by `world`) holds: `grid`, `projection` (`MapProjection` kwargs), `owner`, `district`,
+  `county_samples` (7 district indices per US cell, `[]` for other cells; sample 0 = centre), `states` (fips list, same order as
+  world.json states), `districts` (geoid list), `water`, `cover`, `pct` (same as world.json). Builders that need to know whether a
   cell is land must use `owner[cell] >= 0`.
 * Python is **standard library only**. Downloads go through `Source.download()` (or `Source.download_prefix()` for the
   leading block of a big sorted file), which cache them and record provenance in `data/raw/<id>/manifest.json`;
@@ -29,12 +29,12 @@ Per-cell arrays have length `grid.cols * grid.rows`, with index `row * cols + co
   Validate your file's shape against this document (keys, types, null rules, cell ranges against world.json) and add a
   short data-quality summary (counts, coverage) as PASS/NOTE lines.
 * **ACS interims.** `acs_1yr` keeps every estimate line (`<TABLE>_<line>`, e.g. `C24010_007`) of its tables for the nation
-  (`geos["0100000US"]`), the states (`geos["0400000USss"]`) and every CBSA (`cbsa["<5-digit code>"]`): `b01003 c24030 b19025
+  (`geos["0100000US"]`), the states (`geos["0400000USss"]`) and every MR (`mr["<5-digit code>"]`): `b01003 c24030 b19025
   b19013 b25064 b25077 b23025` plus, for citizens, `c24010` (occupation; male lines 002-037, female = male + 36), `b01001`
   (age; male 003-025, female = male + 24), `b01002` (median age), `c08301` (commute), `c15003` (education 25+) and `b05002`
   (place of birth). Sexes are **not** summed in the interim: builders add male + female lines. Census leaves some small
-  CBSAs out of a table entirely (C24010 has 520 of 536 CBSAs, C08301 525, B05002 535): the CBSA's record then simply lacks
-  those keys (treat as null). `acs_5yr` (`geos["0500000USsscc"]`, counties) adds `b21001` (veterans: `B21001_001` civilian
+  CBSAs out of a table entirely (C24010 has 520 of 536 CBSAs, C08301 525, B05002 535): the MR's record then simply lacks
+  those keys (treat as null). `acs_5yr` (`geos["0500000USsscc"]`, districts) adds `b21001` (veterans: `B21001_001` civilian
   population 18+, `_002` veterans) and `b23025` (`B23025_001` population 16+, `_006` in the armed forces, by residence).
 
 ## world.json
@@ -45,7 +45,7 @@ Per-cell arrays have length `grid.cols * grid.rows`, with index `row * cols + co
   "grid": {"radius": 25, "cols": 117, "rows": 90},
   "width": 5002.0, "height": 3301.7, "margin": 200,
   "owner":  [int],   // -1 water, -2 foreign land (Canada, Mexico, the Caribbean), >=0 index into states
-  "county": [int],   // index into counties, -1 if none
+  "district": [int],   // index into districts, -1 if none
   "elev":   [int],   // metres. Land: mean of land samples only. Water: mean of the hex's ETOPO samples below sea
                      // level (its depth, <= 0); lakes: min(mean, 0); -4000 where ETOPO has no samples
   "elev_max": [int], // optional: metres, the highest land sample in the hex (0 for water); the art uses it for snow
@@ -62,8 +62,8 @@ Per-cell arrays have length `grid.cols * grid.rows`, with index `row * cols + co
     "relief": [{"id": 0, "name": "Flat", "rule": "..."}, ...],
     "cover":  [{"id": 1, "key": "forest_deciduous", "name": "Deciduous forest", "color": "#4f7a35", "nlcd": [41], "rule": "..."}, ...]
   },
-  "states":   [{"fips": "01", "abbr": "AL", "name": "Alabama"}],
-  "counties": [{"geoid": "01001", "name": "Autauga County"}],
+  "states":   [{"code": "01", "abbr": "AL", "name": "Alabama"}],
+  "districts": [{"district_code": "01001", "name": "Autauga District"}],
   "rivers":   [{"name": "Mississippi", "rank": 1, "pts": [x0, y0, x1, y1, ...]}]   // clipped to the map; no lake centerlines
 }
 ```
@@ -79,7 +79,7 @@ A list sorted by population, descending:
 
 ```jsonc
 {
-  "id": "35620",                  // 5-digit CBSA code
+  "id": "35620",                  // 5-digit MR code
   "name": "New York", "full": "New York-Newark-Jersey City, NY-NJ Metro Area",
   "states": ["NY", "NJ"], "metro": true, "capital": false,   // capital: the national capital (Washington)
   "x": 3912.1, "y": 1100.4,       // principal city's true position (map km)
@@ -89,12 +89,12 @@ A list sorted by population, descending:
   "jobs": {"agriculture": 123, "...": null},
   "median_income": 98000, "median_rent": 1700, "home_value": 650000, "unemployment": 0.0578, "rent_burden": 0.227,
   "gdp": 2.1e12, "gdp_year": 2024,                       // BEA, current dollars; null if unavailable
-  "gdp_by_industry": {"manufacturing": 1.2e11, "...": null},  // optional. BEA-withheld (D) county values are
+  "gdp_by_industry": {"manufacturing": 1.2e11, "...": null},  // optional. BEA-withheld (D) district values are
                        // recovered from parent/sibling lines, else the parent's remainder is split in national proportions
   "gdp_undisclosed": null,          // optional: total minus the industries above when some stay null (usd), else null
-  "gdp_estimated": ["utilities"],   // optional: industries whose value includes an apportioned county figure, or null
+  "gdp_estimated": ["utilities"],   // optional: industries whose value includes an apportioned district figure, or null
   "growth": 0.0174, "growth_years": [2021, 2025],         // population change, see below
-  "counties": ["34003", "36005", "..."],                  // member county GEOIDs (OMB delineation, list 1), sorted
+  "districts": ["34003", "36005", "..."],                  // member district GEOIDs (OMB delineation, list 1), sorted
   "footprint": [3721, 3722, 3845, "..."],                 // US land cells of the metro, sorted (see below)
   "pop_series": {"2020": 20081935, "2021": 19708911, "...": null, "2025": 20112448},  // PEP, or null
   "ranks": {"population": 1, "gdp": 1, "gdp_per_capita": 12, "growth": 301,
@@ -104,15 +104,15 @@ A list sorted by population, descending:
 ```
 
 * **`footprint`**: the hexes that make up the metro on the map (City view). A US land cell (`owner >= 0`) belongs to
-  a city when at least 4 of its 7 county samples (`_world.county_samples`) fall in the CBSA's member counties. The
+  a city when at least 4 of its 7 district samples (`_world.county_samples`) fall in the MR's member districts. The
   city's own `cell` is always included, even when it fails that test (a small metro, or a banner cell nudged away), so
   `footprint` is never empty. A cell is in at most one footprint by the majority rule, but a city's own `cell` may also
   sit in a bigger neighbour's footprint.
-* **`counties`**: the CBSA's member counties from the OMB delineation (`cbsa_delineation`, list 1), the same list GDP is
-  summed over. Some may be outside the map's county list (none are, today).
+* **`districts`**: the MR's member districts from the OMB delineation (`cbsa_delineation`, list 1), the same list GDP is
+  summed over. Some may be outside the map's district list (none are, today).
 * **`pop_series`**: `{year (string): population}` for every year of the population-estimates vintage (2020 … latest,
   `pep_population`), on today's metro borders. A year without an estimate is `null`; the whole field is `null` when the
-  CBSA is not in the estimates or its county list there differs from the delineation (the same guard as `growth`).
+  MR is not in the estimates or its district list there differs from the delineation (the same guard as `growth`).
   These are PEP numbers, so the latest year will not equal the ACS `population`.
 * **`ranks`**: rank among all cities in cities.json (metro and micro), 1 = highest, for `population`, `gdp`,
   `gdp_per_capita` (`gdp / population`), `growth` (1 = fastest growing) and each yield key. `null` where the value is
@@ -123,14 +123,14 @@ A list sorted by population, descending:
 (0.0174 = +1.74%), over `growth_years = [2021, end]`, where `end` equals nation.json `year` (the ACS year the panels
 show). Both populations come from one vintage of the Census population estimates (PEP, source `pep_population`), which
 estimates every year on the current (July 2023) metro delineations and with the same methods. So a city's growth is
-like for like: no county added or dropped between the two years (e.g. Chicago without Kenosha County in both years,
+like for like: no district added or dropped between the two years (e.g. Chicago without Kenosha District in both years,
 Connecticut's planning regions back to 2020, renamed areas such as Kiryas Joel-Poughkeepsie-Newburgh), and no mix of
 estimate vintages. `population` itself stays the ACS 1-year total; the two are different estimates and will not
 divide exactly. The same `growth_years` is used in every file; it is null only when no estimates were fetched.
 `growth` is **null** (never a guess) when:
 
 * |growth| > 25% (a sanity cap; no area comes near it);
-* for cities: the CBSA is not in the PEP metro file, or its member counties there differ from the OMB delineation
+* for cities: the MR is not in the PEP metro file, or its member districts there differ from the OMB delineation
   the rest of the map uses (`cbsa_delineation`). See `pipeline/build/growth.py`.
 
 Currently every city, every state and the nation have a rate. `check` fails if a state or the nation has none while
@@ -207,37 +207,37 @@ categories' colours in the same order, `"scale": "linear"`, `"domain": [0, n - 1
 colours). The legend shows swatches (click one to show only it) and tooltips show the category name. `check` enforces all
 of this.
 
-**County lenses from the Religion Census, CDC PLACES, FEMA and ACS veterans** (ids are a contract with the frontend, which may link to them):
+**District lenses from the Religion Census, CDC PLACES, FEMA and ACS veterans** (ids are a contract with the frontend, which may link to them):
 
 | id | group | format | values | note (legend caveat) |
 |---|---|---|---|---|
-| `faith` | `faith` (group "Faith") | `float`, unit `adherents per 100 residents`, domain clamped to `[0, 100]` | 2020 U.S. Religion Census adherents ÷ 2020 population × 100 (compute it; do not trust the RATE columns), per county spread to hexes like the other county lenses. Can exceed 100 (adherents are counted where the congregation is) | required: counts congregations' adherents where they worship, not residents' beliefs; about half of Americans are counted; some traditions (notably historically Black churches) are under-reported; 2020 data |
-| `faith_tradition` | `faith` | `category`: `evangelical`, `mainline`, `black_protestant`, `catholic`, `orthodox`, `lds`, `other` (Latter-day Saints split out of ARDA's "Other") | the county's largest tradition by adherents; null where no adherents were reported | same caveat |
+| `faith` | `faith` (group "Faith") | `float`, unit `adherents per 100 residents`, domain clamped to `[0, 100]` | 2020 U.S. Religion Census adherents ÷ 2020 population × 100 (compute it; do not trust the RATE columns), per district spread to hexes like the other district lenses. Can exceed 100 (adherents are counted where the congregation is) | required: counts congregations' adherents where they worship, not residents' beliefs; about half of Americans are counted; some traditions (notably historically Black churches) are under-reported; 2020 data |
+| `faith_tradition` | `faith` | `category`: `evangelical`, `mainline`, `black_protestant`, `catholic`, `orthodox`, `lds`, `other` (Latter-day Saints split out of ARDA's "Other") | the district's largest tradition by adherents; null where no adherents were reported | same caveat |
 | `amenities` | `life` | `float`, unit `index`, `higher_is: good` | 100 − 10 × mean z-score of the CDC PLACES age-adjusted shares of frequent mental distress, depression, fair/poor health and no leisure-time activity (state the exact recipe in `description`); null where PLACES has no BRFSS core data (all of KY and PA in the 2025 release): never imputed | required: model-based estimates, not a happiness survey |
-| `disasters` | `hazards` (group "Hazards") | `int`, unit `declarations` | distinct FEMA major-disaster (DR) declarations naming the county since 2000 (Biological/COVID excluded; deduplicated by disaster number) | required: a declaration is an administrative act, not a measure of damage |
+| `disasters` | `hazards` (group "Hazards") | `int`, unit `declarations` | distinct FEMA major-disaster (DR) declarations naming the district since 2000 (Biological/COVID excluded; deduplicated by disaster number) | required: a declaration is an administrative act, not a measure of damage |
 | `veterans` | `people` | `pct` (0..1) | ACS 5-year `B21001_002 / B21001_001` (veterans among civilian adults 18+) | |
 
-Connecticut: the map's counties are the 2022 planning regions (`09110`…`09190`). Sources on the 8 legacy counties (USRC,
+Connecticut: the map's districts are the 2022 planning regions (`09110`…`09190`). Sources on the 8 legacy districts (USRC,
 FEMA) need an overlap crosswalk, or CT stays null and the lens `note`/`description` says so.
 
 **As built** (`pipeline/build/lenses.py` `community_lenses`, appended after the land lenses so the
-existing lenses keep their array positions; every county value is spread to hexes with the same population weights as
-the other county lenses, and the county formulas are shared with counties.json):
+existing lenses keep their array positions; every district value is spread to hexes with the same population weights as
+the other district lenses, and the district formulas are shared with districts.json):
 
-* `faith` (source `usrc_2020`): county `adherents / POP2020 × 100` (1 decimal); hex = population-weighted mean;
-  `domain` fixed `[0, 100]` (no percentile note); counties can exceed 100 (max ≈ 450). **CT is null** (USRC's 8 old
-  counties are not apportioned: no town-level adherent counts exist), as are the two counties with a blank total.
+* `faith` (source `usrc_2020`): district `adherents / POP2020 × 100` (1 decimal); hex = population-weighted mean;
+  `domain` fixed `[0, 100]` (no percentile note); districts can exceed 100 (max ≈ 450). **CT is null** (USRC's 8 old
+  districts are not apportioned: no town-level adherent counts exist), as are the two districts with a blank total.
 * `faith_tradition` (`usrc_2020`): categories in this order `evangelical, mainline, black_protestant, catholic, orthodox,
   lds, other` (each `{id, name, color, description}`; `other` = ARDA "Other" minus Latter-day Saints). Hex value = the
-  tradition with the most adherents after summing each county's adherents × the share of the county in the hex; null
+  tradition with the most adherents after summing each district's adherents × the share of the district in the hex; null
   where none were reported. Icon `l-faith-tradition`, name "Largest tradition".
 * `amenities` (`cdc_places`), **named "Wellbeing"** (the id stays `amenities` for URLs and icons; the description says
   it stands in for the strategy-game Amenities): `100 − 10 × mean(z)` over `mhlth, depression, ghlth, lpa` (`_adjprev`), z against the
-  unweighted mean ± SD of all mapped counties that have all four (the values are printed in `description`); unit
-  `index (100 = average county)`, 1 decimal. Null for KY, PA (and Loving County, TX). PLACES already uses CT planning
+  unweighted mean ± SD of all mapped districts that have all four (the values are printed in `description`); unit
+  `index (100 = average district)`, 1 decimal. Null for KY, PA (and Loving District, TX). PLACES already uses CT planning
   regions.
-* `disasters` (`fema_declarations`): hex = population-weighted mean of the county counts **rounded to a whole number**
-  (`format: int`); no nulls (0 = no declaration, a real zero). CT regions count a disaster declared for any old county
+* `disasters` (`fema_declarations`): hex = population-weighted mean of the district counts **rounded to a whole number**
+  (`format: int`); no nulls (0 = no declaration, a real zero). CT regions count a disaster declared for any old district
   they overlap (Census town crosswalk `ct_cou_to_cousub_crosswalk.xlsx`).
 * `veterans` (`acs_5yr`): pct, 4 decimals; no `note`.
 * Icons (fall back to the emoji until `web/js/icons.js` has them): `l-faith` 🕍, `l-faith-tradition` ⛪, `l-amenities` 🎭,
@@ -258,8 +258,8 @@ the other county lenses, and the county formulas are shared with counties.json):
 
 Each item also has `"state": "AZ"` (the state the source files the site under, e.g. EIA's plant state; for oil/gas
 play hexes, or when that state is not on the map, the state owning its `cell`; a border site such as Vogtle, GA, can sit
-in a hex another state owns) and `"cbsa": "38060"` (the id of the
-cities.json city whose member counties contain the county at the cell's centre, `world.county[cell]`, or `null`).
+in a hex another state owns) and `"mr": "38060"` (the id of the
+cities.json city whose member districts contain the district at the cell's centre, `world.district[cell]`, or `null`).
 
 Items are the meaningful sites only (thresholds are documented in each type's `description`). The frontend draws at most
 one icon per cell at low zoom (the highest-ranked type wins) and may show more when zoomed in.
@@ -276,40 +276,40 @@ one icon per cell at low zoom (the highest-ranked type wins) and may show more w
 present there. `value` is the sum of the items' `value` (nulls skipped), or `null` for a type whose values are not
 additive: oil and gas items each carry their whole play's area, so summing them is meaningless.
 
-## counties.json
+## districts.json
 
-One row per county on the map (the lower 48 + DC, world.json `counties` order), **column-oriented**:
+One row per district on the map (the lower 48 + DC, world.json `districts` order), **column-oriented**:
 
 ```jsonc
 {
   "vintage": "ACS 2024 5-year",
   "fields": [{"key": "population", "label": "Population", "format": "int", "unit": "people", "higher_is": "neutral",
               "source": "acs_5yr", "description": "..."}],    // one entry per column, in column order
-  "columns": ["geoid", "name", "state", "population", "land_km2", "density", "income", "home_value", "poverty",
+  "columns": ["district_code", "name", "state", "population", "land_km2", "density", "income", "home_value", "poverty",
               "median_age", "foreign_born", "bachelors", "broadband", "commute", "homeownership", "uninsured",
-              "forest", "crop", "pasture", "developed", "cbsa", "cell"],
-  "rows": [["01001", "Autauga County", "AL", 59285, 1539.6, 38.5, 69841, 197900, 0.11, 39.1, ...,  "33860"]]
+              "forest", "crop", "pasture", "developed", "mr", "cell"],
+  "rows": [["01001", "Autauga District", "AL", 59285, 1539.6, 38.5, 69841, 197900, 0.11, 39.1, ...,  "33860"]]
 }
 ```
 
-`rows[i][j]` is column `columns[j]` of county i; `fields` describes each column (`fields[j].key == columns[j]`).
-`format` is one of the lens formats plus `text` (geoid, name, state, cbsa) and `km2`; as in lenses, `pct` values are
-**0..1 fractions**. County metrics are computed exactly as the matching lenses (lens id `age` → `median_age`, `home` →
+`rows[i][j]` is column `columns[j]` of district i; `fields` describes each column (`fields[j].key == columns[j]`).
+`format` is one of the lens formats plus `text` (geoid, name, state, mr) and `km2`; as in lenses, `pct` values are
+**0..1 fractions**. District metrics are computed exactly as the matching lenses (lens id `age` → `median_age`, `home` →
 `home_value`). `density` = ACS population ÷ Gazetteer land area (people / km²). Land shares (`forest`, `crop`,
-`pasture`, `developed`, same groupings as world.json `pct`) are the mean of the hex shares over the county's sample
-points (`_world.county_samples`: a hex counts once per sample of the county in it), `null` for small counties that no
-sample hits. `cbsa` is the cities.json id of the metro/micro area the county belongs to (OMB delineation), or `null`
-(not in a CBSA, or in one too small for ACS 1-year data and so not in cities.json). `cell` (format `int`) is a
-representative US land cell: the one nearest the county's Gazetteer centre point, in its own state where possible, so a
-county smaller than a hex can still be ringed and framed. `null` always means no data.
+`pasture`, `developed`, same groupings as world.json `pct`) are the mean of the hex shares over the district's sample
+points (`_world.county_samples`: a hex counts once per sample of the district in it), `null` for small districts that no
+sample hits. `mr` is the cities.json id of the metro/micro area the district belongs to (OMB delineation), or `null`
+(not in a MR, or in one too small for ACS 1-year data and so not in cities.json). `cell` (format `int`) is a
+representative US land cell: the one nearest the district's Gazetteer centre point, in its own state where possible, so a
+district smaller than a hex can still be ringed and framed. `null` always means no data.
 
-**Faith, wellbeing, disaster and veteran columns** (`pipeline/build/counties.py` `community_fields`; `fields` describe
+**Faith, wellbeing, disaster and veteran columns** (`pipeline/build/districts.py` `community_fields`; `fields` describe
 each, same null rules), after `cell`, in this order: `faith` (float, adherents per 100 residents, 1 decimal; null for CT), `faith_tradition` (text: a `faith_tradition`
 category id), `amenities` (float index, 1 decimal), `mhlth` (pct, PLACES age-adjusted frequent mental distress),
-`loneliness` (pct, PLACES; null in about 845 counties of states PLACES 2025 left out), `disasters` (int, DR declarations
+`loneliness` (pct, PLACES; null in about 845 districts of states PLACES 2025 left out), `disasters` (int, DR declarations
 since 2000-01-01, 0 = none), `veterans` (int, `B21001_002`), `veterans_pct` (pct of civilians 18+), `armed_forces` (int,
 ACS `B23025_006`), `armed_forces_pct` (pct of population 16+). A column whose source interim is missing is all null.
-Categorical county columns are `text` (the category id), not `category`.
+Categorical district columns are `text` (the category id), not `category`.
 
 ## Optional map-layer files
 
@@ -319,7 +319,7 @@ a `check(web_dir)` (see Pipeline conventions). Shared rules:
 * Top level always has `"version": 1`, `"vintage"` (a human string, or `{part: string}`), and `"sources": [source ids]`
   (sources.json ids, so the Almanac can cite them).
 * `cell` = a world.json cell index (pointy-top odd-r, `row * cols + col`); a site's `cell` is a US land cell (`owner >= 0`)
-  unless stated. `x`, `y` = map km. `county` = 5-digit GEOID from world.json `counties` (or null), `cbsa` = a cities.json
+  unless stated. `x`, `y` = map km. `district` = 5-digit GEOID from world.json `districts` (or null), `mr` = a cities.json
   `id` (or null), `state` = postal abbr.
 * Money is **US dollars** (not thousands or millions) unless the key says otherwise (`_musd`); shares are 0..1 fractions;
   `null` = unknown, never `0`. A value that is a **lower bound** (suppressed parts left out) says so (`lower_bound: true`
@@ -357,7 +357,7 @@ figures sum exactly to its `figures` count), so the frontend only draws icons. A
 // a row:
 {
   "workforce": {"total": 1056000, "counts": {"executive": 211000, …}, "shares": {"executive": 0.2, …},
-                "figures": {"executive": 4, …}} | null,      // null when Census left the CBSA out of C24010
+                "figures": {"executive": 4, …}} | null,      // null when Census left the MR out of C24010
   "age": {"total": …, "counts": {…}, "shares": {…}, "figures": {…}, "median": 38.4 /* B01002_001, or null */} | null,
   "commute": {"total": …, "counts": {…}, "shares": {…}, "figures": {…}} | null,   // workers 16+ (C08301_001)
   "education": {"total": …, "counts": {…}, "shares": {…}, "bachelors_plus": 0.57} | null,  // adults 25+
@@ -368,7 +368,7 @@ figures sum exactly to its `figures` count), so the frontend only draws icons. A
 ```
 
 * `counts` are whole people (rounded estimates); `shares` = count ÷ `total`, 3 decimals; every category of a row is
-  present (a category can be 0). A row is null when Census left the CBSA out of that table (2025: 15 cities have no
+  present (a category can be 0). A row is null when Census left the MR out of that table (2025: 15 cities have no
   C24010 row, 10 no C08301 row) — never zeros.
 * `specialists`: categories of any row whose share is ≥ 1.5× (up to 4, strongest first) or ≤ 0.67× (up to 2,
   strongest first) the national share; categories under 1% both in the city and nationally are skipped as noise.
@@ -382,11 +382,11 @@ high_school 010-011, some_college 012-014, bachelors 015, graduate 016-018. Nati
 other_state 004, native_abroad 002 − 003 − 004, foreign_born 013. All five sums were verified to equal each table's
 total line on the national row. Labels are plain words (original names; no game's unit names).
 
-### districts.json (lazy)
+### city_sectors.json (lazy)
 
 Real industry specialisation from BLS QCEW annual averages (`bls_qcew`, ~40 industry slices), as strategy-game
 districts, built by `pipeline/build/districts.py`. 2025 QCEW publishes metros as totals only, so **metro values are
-sums of member counties** (cities.json `counties`), and LQ = (metro jobs in the district's NAICS ÷ metro total covered
+sums of member districts** (cities.json `districts`), and LQ = (metro jobs in the district's NAICS ÷ metro total covered
 jobs) ÷ (the same US ratio). The total is QCEW industry 10, all ownerships. About 670 kB: load on demand.
 
 ```jsonc
@@ -405,7 +405,7 @@ jobs) ÷ (the same US ratio). The total is QCEW industry 10, all ownerships. Abo
   "industries": {"3344": {"title": "Semiconductor and other electronic component manufacturing", "us_emp": 380000}},
   "national": {"emp": 155732363, "avg_pay": 76000},
   "cities": {"41940": {
-    "emp": 1180000, "avg_pay": 152000, "counties": [2, 2],      // [counties with a disclosed total, member counties]
+    "emp": 1180000, "avg_pay": 152000, "districts": [2, 2],      // [districts with a disclosed total, member districts]
     "top": [{"naics": "3344", "emp": 45000, "lq": 15.1, "avg_pay": 251000, "oty_pct": 0.021,
              "suppressed": 0, "lower_bound": false}],           // up to 8 fetched industries by LQ (≥ 1,000 jobs,
                                                                 // all ownerships; the 2-digit 31_33/52/22 excluded)
@@ -421,9 +421,9 @@ jobs) ÷ (the same US ratio). The total is QCEW industry 10, all ownerships. Abo
            | {"id": "scientific", "label": "College town", "district": "campus", "basis": "ipeds", "withheld": true,
               "text": "Pennsylvania State University: R1 research university enrolment equal to 34% …"}
            | null
-  } | null},                                                    // null: no member county has QCEW data
-  "counties": {"06085": {"emp": 1100000, "districts": [["campus", 2.9, 150000]]}}  // [id, lq, emp], same rule
-}                                                               // (no Harbor water test), every county with a total
+  } | null},                                                    // null: no member district has QCEW data
+  "districts": {"06085": {"emp": 1100000, "districts": [["campus", 2.9, 150000]]}}  // [id, lq, emp], same rule
+}                                                               // (no Harbor water test), every district with a total
 ```
 
 Districts (fixed ids, in this order; NAICS 2022):
@@ -453,13 +453,13 @@ Districts (fixed ids, in this order; NAICS 2022):
   (`labels[sub]`) when that speciality has LQ ≥ 3, else the district's generic nickname — one vocabulary of nicknames:
   Knowledge city, Finance city, Factory town, Port city, Arts city, Resort city, Air hub, Government town, Military
   town, Utility town. A Government plaza in the national capital (cities.json `capital`) is "Capital city".
-  `basis: "ipeds"`: when no Campus district passes because BLS withheld some of a member county's Campus rows, and R1
+  `basis: "ipeds"`: when no Campus district passes because BLS withheld some of a member district's Campus rows, and R1
   universities' IPEDS 12-month enrolment is ≥ `college_share` (15%) of the metro's population, the badge is
   "College town" (`district: "campus"`, `withheld: true`; the campus is *not* in `districts`; State College, Ithaca,
   Champaign, Ames …). null when no district passes and no such rule applies ("diversified").
-* Suppressed county rows (`disclosure_code` N, published as 0) are left out of the sums: `suppressed` = how many member
-  counties had a withheld part of that value, `lower_bound` = suppressed > 0 (the UI shows "≥"). A value with no
-  disclosed county at all is null, never 0. Big single employers are often withheld (e.g. the University of Michigan in
+* Suppressed district rows (`disclosure_code` N, published as 0) are left out of the sums: `suppressed` = how many member
+  districts had a withheld part of that value, `lower_bound` = suppressed > 0 (the UI shows "≥"). A value with no
+  disclosed district at all is null, never 0. Big single employers are often withheld (e.g. the University of Michigan in
   Ann Arbor, Penn State), so Campus undercounts some college towns.
 * Encampment here is QCEW NAICS 928110 (civilian DoD staff and state Guard employees). Uniformed troops come from
   military.json `cities`: the City View shows an Encampment when either file has one, with military.json's tier label.
@@ -486,10 +486,10 @@ and `faa_airports` (both in `pipeline/sources/transport_hubs.py`). About 200 kB.
   "rail": [[3721, 3845, 0]],            // [a, b, tier index]; a < b, neighbours, unique pair
   "ports": [{"id": "2031", "name": "Houston Port Authority", "type": "coastal|great_lakes|inland", "rank": 1,
              "tons": 309531236, "domestic": …, "foreign": …, "imports": …, "exports": …, "year": 2023,   // short tons
-             "x": …, "y": …, "cell": 9123, "county": "48201", "cbsa": "26420", "state": "TX"}],     // sorted by rank
+             "x": …, "y": …, "cell": 9123, "district": "48201", "mr": "26420", "state": "TX"}],     // sorted by rank
   "airports": [{"id": "ATL", "name": "Hartsfield/Jackson Atlanta International", "city": "Atlanta", "hub": "L|M|S|N|null",
                 "enplanements": 51459786, "enplanements_prev": 52511402, "cargo_lbs": 2864017498 | null, "year": 2025,
-                "x": …, "y": …, "cell": …, "county": …, "cbsa": …, "state": "GA"}]   // sorted by enplanements, desc
+                "x": …, "y": …, "cell": …, "district": …, "mr": …, "state": "GA"}]   // sorted by enplanements, desc
 }
 ```
 
@@ -506,7 +506,7 @@ and `faa_airports` (both in `pipeline/sources/transport_hubs.py`). About 200 kB.
   placed by FAA id with the NASR airport master. `enplanements` null when the airport is only in the cargo table;
   `cargo_lbs` (all-cargo landed weight) null when it is not in the cargo table (not zero cargo).
 * A site's `cell` is the US land cell at its point, else the nearest within 2 hexes; `x`/`y` stay the true position (a
-  port's may be on water). `county`/`cbsa` come from that cell's centre county (OMB delineation, cities.json ids only).
+  port's may be on water). `district`/`mr` come from that cell's centre district (OMB delineation, cities.json ids only).
   Tons and pounds are as published (short tons, landed lbs).
 
 ### trade.json (eager)
@@ -526,7 +526,7 @@ Freight "trade routes" between FAF5 zones (`faf5`), domestic flows only (`trade_
   "national_musd": {"domestic": 19788731.6, "import": 3134841.1, "export": 2045950.5},   // all zones incl. AK and HI
   "zones": [{"id": "092", "faf": ["092", "341", "363", "423"], "name": "New York-Newark, NY-NJ-CT-PA", "short": "New York",
              "kind": "metro|rest_of_state", "states": ["CT", "NJ", "NY", "PA"], "cities": ["35620", "…"],   // population order
-             "counties": 30,                                          // member counties on the map
+             "districts": 30,                                          // member districts on the map
              "anchor": {"cell": 3845, "x": …, "y": …, "city": "35620" | null} | null,
              "partners": [["251", 61923.5, "truck"]],                // top 5 partner zones, any state: [zone, value_musd, top mode]
              "totals_musd": {"within": …, "other_zones": …, "import": …, "export": …}}],   // sorted by id
@@ -537,10 +537,10 @@ Freight "trade routes" between FAF5 zones (`faf5`), domestic flows only (`trade_
 ```
 
 * **Zones**: Alaska and Hawaii are dropped (115 zones remain). The parts of one CFS area split by a state line
-  (same CSA/CBSA code) are **merged** into one zone: `id` = its lowest FAF code, `faf` lists the parts. Member counties
-  come from the 2023 OMB delineation (CSA or CBSA code within the part's state; Knoxville's 2017 CSA 314 is today's 315);
-  a rest-of-state zone holds the state's other counties. Each cities.json city joins the zone holding most of its
-  member counties. `anchor` = the biggest city's banner cell, or (no city) the land cell nearest the middle of the
+  (same CSA/MR code) are **merged** into one zone: `id` = its lowest FAF code, `faf` lists the parts. Member districts
+  come from the 2023 OMB delineation (CSA or MR code within the part's state; Knoxville's 2017 CSA 314 is today's 315);
+  a rest-of-state zone holds the state's other districts. Each cities.json city joins the zone holding most of its
+  member districts. `anchor` = the biggest city's banner cell, or (no city) the land cell nearest the middle of the
   zone's cells; `null` only if neither exists.
 * **Routes**: only flows between FAF parts in **different states** count, the two zones may share no state, and their
   anchors must be ≥ 250 km apart; both directions are summed; the 40 largest by value are kept. `modes` are value
@@ -579,8 +579,8 @@ Built by `pipeline/build/military.py` from `mirta` (`sources/mirta.py`), `dmdc_p
                      "parts": ["NNSY St Helena", …],       // optional: small parcels folded into this installation
                      "components": ["air_force", "marines"],   // optional: when the folded parts span components
                      "cells": [..] | null,                 // hexes whose centre the boundary covers (boundaries >= 200 km²)
-                     "x": …, "y": …, "cell": …, "county": "37051" | null, "cbsa": "22180" | null,
-                     "state": "NC",                        // where the point lies (county, else hex owner)
+                     "x": …, "y": …, "cell": …, "district": "37051" | null, "mr": "22180" | null,
+                     "state": "NC",                        // where the point lies (district, else hex owner)
                      "state_filed": "NC"}],                // the state MIRTA files it under (UTTR: NV)
                                                            // sorted major → base → site, then by area
   "ranges": [{"id": "nevada-test-and-training-range-usaf", "name": "Nevada Test and Training Range",
@@ -598,7 +598,7 @@ Built by `pipeline/build/military.py` from `mirta` (`sources/mirta.py`), `dmdc_p
     "spending": {"total": 1.2e10, "contracts": …, "grants": …, "payroll": …,          // OLDCC, US dollars
                  "payroll_parts": {"civilian": …, "active_duty": …, "guard_reserve": …},
                  "pct_gdp": 0.021, "per_resident": 1150, "personnel": …,              // OLDCC's own personnel count
-                 "top_counties": [{"name": "Onslow", "county": "37133" | null, "contracts": …}],   // top 10, OLDCC names
+                 "top_counties": [{"name": "Onslow", "district": "37133" | null, "contracts": …}],   // top 10, OLDCC names
                  "top_vendors": [{"name": "Austal", "contracts": …}]} | null}},       // top 5 contractors
   "national": {"personnel": {…same shape…}, "personnel_scope": "50 states, DC and US territories …",
                "spending": {"total": …, "contracts": …, "grants": …, "payroll": …, "pct_gdp": …, "per_resident": …,
@@ -616,15 +616,15 @@ Built by `pipeline/build/military.py` from `mirta` (`sources/mirta.py`), `dmdc_p
   Parcels under 1 km² sharing a hex and component with a larger installation are folded into the nearest one
   (`parts`); the two Barry M. Goldwater Range halves (Air Force, Marine Corps) are one installation and one range.
 * Encampment (cities): (a) an active non-Guard installation of tier `major` or `base` in one of the metro's member
-  counties, or a range covering one of its hexes, **and** (b) ACS armed forces (`B23025_006`, by residence, summed over
-  member counties) ≥ 1% of the 16+ population, or ≥ 2,000 **and** ≥ 0.3%: `fortress` at ≥ 3%, else `garrison`.
+  districts, or a range covering one of its hexes, **and** (b) ACS armed forces (`B23025_006`, by residence, summed over
+  member districts) ≥ 1% of the 16+ population, or ≥ 2,000 **and** ≥ 0.3%: `fortress` at ≥ 3%, else `garrison`.
   `naval` when the qualifying Navy and Marine installations outweigh the Army and Air Force ones, a `major` counting 4
   and a `base` 1 (so a cluster of small Navy parcels does not make Washington naval). New York and Detroit do not
   qualify; the smallest qualifying shares are about 0.3% (Tampa, Kansas City, Providence).
-* Installation-level headcounts are not published; never invent them. Veterans and armed forces by county live in
-  counties.json (`veterans`, `armed_forces`), not here.
-* `top_counties[].county` is null where OLDCC's county name does not match one on the map (Connecticut: OLDCC uses the
-  old counties, the map the 2022 planning regions; Alaska and Hawaii are not on the map). Contract dollars are by place
+* Installation-level headcounts are not published; never invent them. Veterans and armed forces by district live in
+  districts.json (`veterans`, `armed_forces`), not here.
+* `top_counties[].district` is null where OLDCC's district name does not match one on the map (Connecticut: OLDCC uses the
+  old districts, the map the 2022 planning regions; Alaska and Hawaii are not on the map). Contract dollars are by place
   of performance, not where bases are.
 * Not on the map: sites outside the lower 48 and a few island sites with no US land hex within two rings (Key West,
   San Clemente and San Nicolas Islands).
@@ -651,9 +651,9 @@ Built by `pipeline/build/wonders.py` from `nps_boundaries` (`sources/nps.py`), `
                "rule": "national_park", "rank": 1,   // rank within its rule
                "metrics": {…},                    // see below; unknown values are null
                "x": …, "y": …, "cell": …, "cells": [..] | null,   // cells: hexes a big park covers (protected land)
-               "county": "37173" | null, "cbsa": "…" | null, "state": "NC", "curated": false,
+               "district": "37173" | null, "mr": "…" | null, "state": "NC", "curated": false,
                "listed_as": "…",                  // landmarks only: the name in the NPS layer
-               "state_note": "…"}]                // optional: why state/county differ from the publisher's (Statue of Liberty → NY)
+               "state_note": "…"}]                // optional: why state/district differ from the publisher's (Statue of Liberty → NY)
 }
 ```
 
@@ -673,10 +673,10 @@ Built by `pipeline/build/wonders.py` from `nps_boundaries` (`sources/nps.py`), `
 * `rank` is 1-based within the wonder's rule; curated landmarks are ranked alphabetically (not by importance).
   Recreation visits are counted differently by unit type, so parks are ranked only within their rule (the rule text
   says so). Wonders are in rule order: national_park, park_unit, research_university, landmark.
-* `state`/`county`: the publisher's filed state wins when the point lands across a border river on the 1:20M county
+* `state`/`district`: the publisher's filed state wins when the point lands across a border river on the 1:20M district
   outlines (Gateway Arch → St. Louis city). The curated landmarks never repeat a site a park rule already holds
   (Hoover Dam was dropped for Golden Spike because Lake Mead NRA is a park-unit wonder). Statue of Liberty: NPS files it under NJ,
-  but Liberty Island is part of New York County, so `state` "NY", `county` "36061" with a `state_note`.
+  but Liberty Island is part of New York District, so `state` "NY", `district` "36061" with a `state_note`.
 
 ### disasters.json (lazy)
 
@@ -689,18 +689,18 @@ Built by `pipeline/build/disasters.py` from the sources `fema_declarations` (`pi
   "vintage": {"fema": "OpenFEMA declarations as of 2026-11-25", "noaa": "NOAA NCEI billion-dollar disasters 1980–2024 (final release)"},
   "fema": {
     "window": ["2000-01-01", "2026-11-25"], "as_of": "2026-11-25",     // as_of = the day the declarations were fetched
-    "rule": "Distinct major-disaster (DR) declarations naming the county …",   // full text, quote it in the UI
+    "rule": "Distinct major-disaster (DR) declarations naming the district …",   // full text, quote it in the UI
     "types": [{"id": "hurricane", "name": "Hurricanes & tropical storms", "incident_types": ["Hurricane", "Tropical Storm", "Tropical Depression", "Typhoon"]},
               {"id": "flood", …}, {"id": "fire", …}, {"id": "severe_storm", …}, {"id": "winter", …},
               {"id": "other", "incident_types": []}],          // other = every FEMA incidentType not listed above
-    "counties": {"columns": ["geoid", "total", "hurricane", "flood", "fire", "severe_storm", "winter", "other", "last_date"],
-                 "rows": [["01001", 14, 3, 2, 0, 8, 1, 0, "2025-04-02"]]},   // world.json counties order; 0 = none declared; last_date null if none
+    "districts": {"columns": ["district_code", "total", "hurricane", "flood", "fire", "severe_storm", "winter", "other", "last_date"],
+                 "rows": [["01001", 14, 3, 2, 0, 8, 1, 0, "2025-04-02"]]},   // world.json districts order; 0 = none declared; last_date null if none
     "states": {"TX": {"total": 120, "statewide": 3, "by_type": {"hurricane": 30, "...": 0}}},   // every DR disaster in the state (incl. AK, HI, territories)
     "recent_days": 365,
     "recent": [{"disaster": 4870, "type": "hurricane", "incident_type": "Hurricane", "title": "Severe Storms And Flooding",
-                "date": "2026-10-02", "state": "FL", "counties": ["12086"], "statewide": false, "areas": 1}]
-                // declared within recent_days of as_of, newest first; counties = map GEOIDs only (CT mapped to regions),
-                // areas = FEMA's designated-county count (also counts areas off the map, e.g. Alaska or Puerto Rico)
+                "date": "2026-10-02", "state": "FL", "districts": ["12086"], "statewide": false, "areas": 1}]
+                // declared within recent_days of as_of, newest first; districts = map GEOIDs only (CT mapped to regions),
+                // areas = FEMA's designated-district count (also counts areas off the map, e.g. Alaska or Puerto Rico)
   },
   "noaa": {
     "years": [1980, 2024], "final": true, "unit": "USD, CPI-adjusted", "rule": "…",
@@ -716,8 +716,8 @@ Built by `pipeline/build/disasters.py` from the sources `fema_declarations` (`pi
 ```
 
 NOAA events span many states: never add state costs together into a national figure (use `national`). The shared
-helper `disasters.county_declarations(fema_interim, geoids)` gives the per-county counts used by the `disasters` lens,
-the counties.json column and this file, so the three always agree.
+helper `disasters.county_declarations(fema_interim, geoids)` gives the per-district counts used by the `disasters` lens,
+the districts.json column and this file, so the three always agree.
 
 ## sources.json
 
@@ -751,7 +751,7 @@ Extensions live in `web/js/ext/<name>/index.js` and export `install(app)`; `ext/
 * `app.loadData(name) → Promise<data | null>`: loads `data/<name>.json` once (cached promise; later calls return the same
   promise) and sets `app.data[name]`. Emits `"data"` `{name, data}` when it arrives. `infrastructure`, `military`,
   `wonders`, `trade` are requested automatically right after the first frame; `citizens`, `districts`, `disasters` (and
-  `counties`) only when something calls `loadData`. `app.loadCounties()` = `app.loadData("counties")`.
+  `districts`) only when something calls `loadData`. `app.loadCounties()` = `app.loadData("districts")`.
 
 **Static map layers** (art that belongs in the cached map, drawn once per cache render):
 
@@ -803,7 +803,7 @@ added after load are set from it, and ids whose extension has not loaded yet sta
 `[{id, label, on}]`. `app.ui.setMapToggle(id, on) → bool` switches one from code exactly as the menu would (redraw,
 hash), e.g. an advisor's "show roads, rail and forts" button; false if no toggle has that id (yet).
 
-**URL.** Core keys: `lens`, `city` (CBSA id), `state`, `at`, plus extension keys (`advisor`, `layers`, ...).
+**URL.** Core keys: `lens`, `city` (MR id), `state`, `at`, plus extension keys (`advisor`, `layers`, ...).
 * `#state=` accepts a FIPS code (`48`, `6`), a postal code (`TX`, `tx`) or a state name; a link keeps the form it
   was opened with.
 * `at=x,y,z`: `x`, `y` = the map-km point at the centre of the screen (rounded), and `z` = **log2(camera scale ÷
@@ -818,16 +818,16 @@ hash), e.g. an advisor's "show roads, rail and forts" button; false if no toggle
 
 **Optional state and debug handles** (not data contracts; don't rely on them from other extensions without asking):
 * `state.cityBadges`: an optional `Map<city id, {label, color: "#rrggbb"}>` that `render/banners.js` reads to draw a
-  city-type tab on banners that show their yield row. Filled by `ext/cityView` from districts.json; absent = no tabs.
+  city-type tab on banners that show their yield row. Filled by `ext/cityView` from city_sectors.json; absent = no tabs.
 * `app.cityView.model`: read-only getter on the City View's current model (debugging).
 * `app.mapArt = {model, on, layers}`: added by `ext/layers` for debugging. `model` holds `installations`, `ports`,
   `airports`, `wonders`, each item `{data (the json row), cell, x, y}`. The layers' hit items have the shape
   `{kind: "fort"|"range"|"port"|"airport"|"wonder"|"route", data}` (route items: `data.route` with `a`/`b`); the
   advisors rely on that shape for map-to-dashboard links, so keep it.
 
-**Who reads which fields.** The advisors read every counties.json column after `cell`, military.json `states`, districts.json
-`cities` and `counties`, and citizens.json `cities`; the City View reads citizens.json, districts.json, military.json
-`cities`, trade.json zones and infrastructure.json `cbsa`. Update `web/js/ext/advisors` and `web/js/ext/cityView`
+**Who reads which fields.** The advisors read every districts.json column after `cell`, military.json `states`, city_sectors.json
+`cities` and `districts`, and citizens.json `cities`; the City View reads citizens.json, city_sectors.json, military.json
+`cities`, trade.json zones and infrastructure.json `mr`. Update `web/js/ext/advisors` and `web/js/ext/cityView`
 when renaming a field in those files.
 
 **Lenses.** Legend ticks print numbers only (plus short units: %, $, min, /km²); a longer `unit` is printed once under

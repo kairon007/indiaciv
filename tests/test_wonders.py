@@ -19,10 +19,10 @@ def unit(code, type_, state="UT", rings=None, park=None):
             "lon": -100.0, "lat": 40.0, "area_km2": 10.0, "rings": rings}
 
 
-def fake_place(loc, lon, lat, rings=2, filed=None, county=None):
+def fake_place(loc, lon, lat, rings=2, filed=None, district=None):
     if filed == "AK":
         return None  # outside the lower 48
-    return {"x": 1.0, "y": 1.0, "cell": 0, "county": "01001", "cbsa": county or "10000", "state": filed or "AL"}
+    return {"x": 1.0, "y": 1.0, "cell": 0, "district": "01001", "mr": district or "10000", "state": filed or "AL"}
 
 
 class ParkRulesTest(unittest.TestCase):
@@ -67,8 +67,8 @@ class ParkRulesTest(unittest.TestCase):
 
 class UniversityRuleTest(unittest.TestCase):
     def test_r1_only_cap_per_metro_and_missing_ids(self):
-        inst = {str(u): {"name": f"U{u}", "research": r, "lat": 40.0, "lon": -100.0, "state": "AL", "county": None,
-                         "cbsa": m, "enrollment": 1000}
+        inst = {str(u): {"name": f"U{u}", "research": r, "lat": 40.0, "lon": -100.0, "state": "AL", "district": None,
+                         "mr": m, "enrollment": 1000}
                 for u, r, m in [(1, 1, "A"), (2, 1, "A"), (3, 1, "A"), (4, 2, "B"), (5, 1, "B"), (6, 1, None)]}
         herd = {"year": 2025, "institutions": [
             {"name": "No id", "unitid": None, "rd_usd": 9e9},
@@ -78,8 +78,8 @@ class UniversityRuleTest(unittest.TestCase):
             {"name": "U4", "unitid": "4", "rd_usd": 2e9},  # R2: not eligible
             {"name": "U5", "unitid": "5", "rd_usd": 1e9},
             {"name": "U6", "unitid": "6", "rd_usd": 0.5e9}]}
-        def place(loc, lon, lat, rings=2, filed=None, county=None):  # no metro on the map: IPEDS CBSA is used
-            return {"x": 1.0, "y": 1.0, "cell": 0, "county": None, "cbsa": None, "state": "AL"}
+        def place(loc, lon, lat, rings=2, filed=None, district=None):  # no metro on the map: IPEDS MR is used
+            return {"x": 1.0, "y": 1.0, "cell": 0, "district": None, "mr": None, "state": "AL"}
 
         with mock.patch.object(wonders, "_place", place):
             out, skipped = wonders.universities(None, herd, {"institutions": inst, "enrollment_year": 2024}, 2024)
@@ -108,7 +108,7 @@ class UniversityRuleTest(unittest.TestCase):
         with mock.patch.object(wonders, "_place", fake_place), mock.patch.object(wonders, "LANDMARKS",
                                                                                [("nps", "STLI", "Statue of Liberty")]):
             out, _ = wonders.landmarks(loc, units, {}, 2025, {}, set())
-        self.assertEqual((out[0]["state"], out[0]["county"], out[0]["cbsa"]), ("NY", "36061", "35620"))
+        self.assertEqual((out[0]["state"], out[0]["district"], out[0]["mr"]), ("NY", "36061", "35620"))
         self.assertTrue(out[0]["state_note"])
 
 
@@ -119,10 +119,10 @@ def good_doc():
                   {"id": "landmark", "kind": "landmark", "curated": True, "text": "t"}],
         "wonders": [{"id": f"nps-P{k}", "name": "P", "short": "P", "kind": "natural", "rule": "national_park",
                      "rank": k, "metrics": {"visits": 10, "year": 2025}, "x": 1.0, "y": 1.0, "cell": 0,
-                     "cells": [0, 1] if k == 1 else None, "county": "01001", "cbsa": "10000", "state": "AL",
+                     "cells": [0, 1] if k == 1 else None, "district": "01001", "mr": "10000", "state": "AL",
                      "curated": False} for k in range(1, 31)]
                    + [{"id": "nhl-1", "name": "L", "short": "L", "kind": "landmark", "rule": "landmark", "rank": 1,
-                       "metrics": {}, "x": 1.0, "y": 1.0, "cell": 3, "cells": None, "county": None, "cbsa": None,
+                       "metrics": {}, "x": 1.0, "y": 1.0, "cell": 3, "cells": None, "district": None, "mr": None,
                        "state": "AL", "curated": True}],
     }
 
@@ -160,7 +160,7 @@ class WondersCheckTest(unittest.TestCase):
             "curated": lambda d: d["wonders"][-1].update(curated=False),
             "visits zero": lambda d: d["wonders"][0]["metrics"].update(visits=0),
             "cells": lambda d: d["wonders"][0].update(cells=[5]),
-            "cbsa": lambda d: d["wonders"][0].update(cbsa="99999"),
+            "mr": lambda d: d["wonders"][0].update(mr="99999"),
         }
         for what, change in cases.items():
             doc = copy.deepcopy(good_doc())

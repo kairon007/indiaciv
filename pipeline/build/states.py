@@ -159,7 +159,7 @@ def build() -> None:
     bea = load_interim("bea_gdp")
     grid = HexGrid(**world["grid"])
     owner = world["owner"]
-    names = {s["fips"]: s for s in load_interim("census_boundaries")["states"]}
+    names = {s["code"]: s for s in load_interim("census_boundaries")["states"]}
 
     energy = energy_by_state()
     if energy is None:
@@ -171,7 +171,7 @@ def build() -> None:
         econ = economy(rec, gdp_profile(bea["states"].get(fips), bea["year"]))
         states.append(
             {
-                "fips": fips,
+                "code": fips,
                 "abbr": meta["abbr"],
                 "name": meta["name"],
                 **econ,

@@ -95,11 +95,11 @@ function synthWorld(cols, rows, cell, { rivers = [], states = 2 } = {}) {
   const keys = ["forest", "crop", "pasture", "grass", "shrub", "wetland", "developed"];
   const world = {
     version: 2, grid: { radius: R, cols, rows }, width: cols * W + W / 2, height: (rows - 1) * H + 2 * R, margin: 0,
-    owner: new Array(n), county: new Array(n).fill(-1), elev: new Array(n), water: new Array(n), relief: new Array(n),
+    owner: new Array(n), district: new Array(n).fill(-1), elev: new Array(n), water: new Array(n), relief: new Array(n),
     cover: new Array(n), pct: Object.fromEntries(keys.map((k) => [k, new Array(n).fill(0)])),
     tables: resolveTables(null),
     states: [{ fips: "90", abbr: "AL", name: "Alpha" }, { fips: "91", abbr: "BE", name: "Beta" }].slice(0, states),
-    counties: [], rivers,
+    districts: [], rivers,
   };
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -485,7 +485,7 @@ function sceneLayerData(w) {
     ...links(walk(at(11, 12), [0, 0, 0, 0]), 0),
     ...links(walk(at(8, 14), [1, 1, 0, 1, 1]), 1),
   ];
-  const site = (cell, o) => ({ cell, x: grid.cx(cell), y: grid.cy(cell), state: "AL", county: null, cbsa: null, ...o });
+  const site = (cell, o) => ({ cell, x: grid.cx(cell), y: grid.cy(cell), state: "AL", district: null, mr: null, ...o });
   const infrastructure = {
     roads, rail,
     ports: [

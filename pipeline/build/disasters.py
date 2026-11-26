@@ -1,8 +1,8 @@
-"""disasters.json – FEMA major-disaster declarations by county and state, and NOAA billion-dollar disasters
+"""disasters.json – FEMA major-disaster declarations by district and state, and NOAA billion-dollar disasters
 by state (lazy-loaded by the Disasters advisor and the City View; see docs/DATA_CONTRACTS.md).
 
 Also the shared helper `county_declarations()`, used by the Disasters lens (lenses.py) and the
-counties.json `disasters` column, so all three count declarations the same way.
+districts.json `disasters` column, so all three count declarations the same way.
 """
 
 from __future__ import annotations
@@ -35,10 +35,10 @@ NOAA_TYPES = [
     {"id": "wildfire", "name": "Wildfire"}, {"id": "winter_storm", "name": "Winter storm"},
 ]
 RECENT_DAYS = 365
-FEMA_RULE = ("Distinct major-disaster (DR) declarations naming the county since {start}, one per disaster number "
-             "(FEMA lists New England towns separately under one county code); Biological (COVID-19) and emergency "
+FEMA_RULE = ("Distinct major-disaster (DR) declarations naming the district since {start}, one per disaster number "
+             "(FEMA lists New England towns separately under one district code); Biological (COVID-19) and emergency "
              "(EM) or fire-management (FM) declarations excluded; statewide or tribal designations count for the "
-             "state only. Connecticut's planning regions count a disaster declared for any old county they overlap "
+             "state only. Connecticut's planning regions count a disaster declared for any old district they overlap "
              "(Census Bureau town crosswalk). A declaration is an administrative act, not a measure of damage.")
 
 
@@ -55,14 +55,14 @@ def _map_counties(geoids, ct: dict, on_map: set) -> set:
     return out
 
 
-def county_declarations(fema: dict, counties: list[str]) -> dict[str, dict]:
-    """geoid → {"total", <type id>: n, "last_date"} for every county on the map (0 = none declared, a real zero)."""
-    on_map = set(counties)
+def county_declarations(fema: dict, districts: list[str]) -> dict[str, dict]:
+    """geoid → {"total", <type id>: n, "last_date"} for every district on the map (0 = none declared, a real zero)."""
+    on_map = set(districts)
     ct = fema.get("ct_crosswalk", {})
-    out = {g: {"total": 0, **{t: 0 for t in TYPE_IDS}, "last_date": None} for g in counties}
+    out = {g: {"total": 0, **{t: 0 for t in TYPE_IDS}, "last_date": None} for g in districts}
     for d in fema["disasters"].values():
         t = incident_type(d["type"])
-        for g in _map_counties(d["counties"], ct, on_map):
+        for g in _map_counties(d["districts"], ct, on_map):
             rec = out[g]
             rec["total"] += 1
             rec[t] += 1
@@ -77,13 +77,13 @@ def build() -> None:
     fema = fema_payload["data"]
     noaa_payload = load_interim_payload("noaa_billions")
     noaa = noaa_payload["data"]
-    counties = world["counties"]
-    on_map = set(counties)
+    districts = world["districts"]
+    on_map = set(districts)
     ct = fema["ct_crosswalk"]
 
-    per = county_declarations(fema, counties)
-    cols = ["geoid", "total", *TYPE_IDS, "last_date"]
-    rows = [[g, *(per[g][c] for c in cols[1:])] for g in counties]
+    per = county_declarations(fema, districts)
+    cols = ["district_code", "total", *TYPE_IDS, "last_date"]
+    rows = [[g, *(per[g][c] for c in cols[1:])] for g in districts]
 
     states: dict[str, dict] = {}
     for d in fema["disasters"].values():
@@ -98,10 +98,10 @@ def build() -> None:
     for num, d in fema["disasters"].items():
         if d["date"] < cutoff:
             continue
-        mapped = sorted(_map_counties(d["counties"], ct, on_map))
+        mapped = sorted(_map_counties(d["districts"], ct, on_map))
         recent.append({"disaster": int(num), "type": incident_type(d["type"]), "incident_type": d["type"],
-                       "title": d["title"].title(), "date": d["date"], "state": d["state"], "counties": mapped,
-                       "statewide": d["statewide"], "areas": len(d["counties"])})
+                       "title": d["title"].title(), "date": d["date"], "state": d["state"], "districts": mapped,
+                       "statewide": d["statewide"], "areas": len(d["districts"])})
     recent.sort(key=lambda r: (r["date"], r["disaster"]), reverse=True)
 
     by_year: dict[int, list] = {}
@@ -134,7 +134,7 @@ def build() -> None:
             "window": [fema["window_start"], as_of], "as_of": as_of,
             "rule": FEMA_RULE.format(start=fema["window_start"]),
             "types": FEMA_TYPES,
-            "counties": {"columns": cols, "rows": rows},
+            "districts": {"columns": cols, "rows": rows},
             "states": dict(sorted(states.items())),
             "recent_days": RECENT_DAYS,
             "recent": recent,
@@ -143,7 +143,7 @@ def build() -> None:
     })
     hit = sum(1 for r in rows if r[1])
     top = max(rows, key=lambda r: r[1])
-    print(f"    {len(fema['disasters'])} DR disasters; {hit} of {len(rows)} counties declared at least once "
+    print(f"    {len(fema['disasters'])} DR disasters; {hit} of {len(rows)} districts declared at least once "
           f"(most: {top[0]} with {top[1]}); {len(recent)} in the last {RECENT_DAYS} days")
 
 
@@ -166,26 +166,26 @@ def check(web_dir) -> list[tuple[str, str]]:
     fema, noaa = doc["fema"], doc["noaa"]
     try:
         world = json.loads((web_dir / "world.json").read_text())
-        geoids = [c.get("geoid") if isinstance(c, dict) else c for c in world.get("counties") or []] or None
+        geoids = [c.get("district_code") if isinstance(c, dict) else c for c in world.get("districts") or []] or None
     except (OSError, ValueError):
         geoids = None
-    cols = fema.get("counties", {}).get("columns")
-    rows = fema.get("counties", {}).get("rows")
+    cols = fema.get("districts", {}).get("columns")
+    rows = fema.get("districts", {}).get("rows")
     type_ids = [t.get("id") for t in fema.get("types", [])]
-    if cols != ["geoid", "total", *type_ids, "last_date"]:
-        fail(f"fema.counties.columns {cols} do not match the types")
+    if cols != ["district_code", "total", *type_ids, "last_date"]:
+        fail(f"fema.districts.columns {cols} do not match the types")
     elif not isinstance(rows, list):
-        fail("fema.counties.rows missing")
+        fail("fema.districts.rows missing")
     else:
         if isinstance(geoids, list) and [r[0] for r in rows] != geoids:
-            fail("fema.counties rows are not in world.json counties order")
+            fail("fema.districts rows are not in world.json districts order")
         bad = [r[0] for r in rows if len(r) != len(cols) or not all(isinstance(v, int) and v >= 0 for v in r[1:-1])
                or sum(r[2:-1]) != r[1] or (r[-1] is not None and not isinstance(r[-1], str))]
         if bad:
-            fail(f"{len(bad)} county rows malformed or with types not summing to total (e.g. {bad[:3]})")
+            fail(f"{len(bad)} district rows malformed or with types not summing to total (e.g. {bad[:3]})")
         else:
             hit = sum(1 for r in rows if r[1])
-            out.append(("PASS", f"fema: {len(rows)} counties, {hit} with at least one declaration, window "
+            out.append(("PASS", f"fema: {len(rows)} districts, {hit} with at least one declaration, window "
                                 f"{fema.get('window')}, {len(fema.get('recent', []))} recent declarations"))
     for st, v in (fema.get("states") or {}).items():
         if sum(v.get("by_type", {}).values()) != v.get("total"):

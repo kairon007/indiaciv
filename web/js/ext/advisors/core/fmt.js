@@ -1,5 +1,5 @@
 // Number formatting for the advisor kit, built on web/js/format.js.
-// Formats follow lenses.json / counties.json: int | usd | pct (0..1 fraction) | float | minutes | years | km2 | text,
+// Formats follow lenses.json / districts.json: int | usd | pct (0..1 fraction) | float | minutes | years | km2 | text,
 // plus a few of our own: money (compact $), signed (signed %), lq (×1.23), mw, count, ratio (×4.2).
 import { compact, dollars, int, money, pct } from "../../../format.js";
 import { fin } from "./util.js";
