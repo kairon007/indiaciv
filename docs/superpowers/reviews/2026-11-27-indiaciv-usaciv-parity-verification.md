@@ -205,8 +205,9 @@ Each row carries the **UA code, the UA name, and the state / district / sub-dist
 the 393 cities, their populations, their member towns and their member districts all come out of
 this one official government-work file.
 
-**Consequence: Plan 2 Task 3 is unblocked, and the cities can come from the publisher's own file
-rather than a mirror.** The provenance story gets *better*, not worse: `SourceInfo` names the
+**Consequence: Plan 2 Task 3 is unblocked as to *reachability*, and the cities can come from the
+publisher's own file rather than a mirror — but a deeper audit of the file's contents corrected the
+plan's assumption about how many cities it holds. See §5b.** The provenance story gets *better*, not worse: `SourceInfo` names the
 Census of India and the manifest records the official NADA URL; the GitHub mirrors are byte-identical
 and can serve as fallbacks, which is now a verified statement rather than a hope.
 
@@ -267,6 +268,38 @@ smaller loss than losing the cities, but a real one, and it is Plan 2's Task 3 t
 
 ---
 
+## 5b. The source audit's corrections — including two that correct this document
+
+A separate audit downloaded and **inspected** every Plan 2 and Plan 3 source rather than trusting
+its filename or its catalogue entry. It confirmed the Census routes above and corrected several
+things this document and the plans got wrong:
+
+| # | What the audit found | Consequence for the plans |
+|---|---|---|
+| 1 | **`censusindia.gov.in` and `moef.gov.in` both answer without `www.`** — only their `www.` hosts time out. `nada.nic.in` is still dead. | Every "unreachable" verdict was retried on the apex host. Both plans' source tables now carry the working URLs. |
+| 2 | **The UA workbook holds 298 UA-level rows, not 393** — 220,162,820 persons against a Census urban total of 377,106,125 (58 %), and nine states have no UA row. | Plan 2's acceptance check "exactly 393 cities" **cannot pass**. The plan now ships the UAs the Census publishes and says so, and tries the A-04 series first. |
+| 3 | **The UA code is not unique** — 61 distinct codes for 298 rows. | A city's key must be `(state, ua_code)`. |
+| 4 | **There is no UA→MR table anywhere.** The NADA catalogue enumerates **all 779** Census 2011 tables and not one is a Metropolitan Region table. | The 29 metros must be **hand-built** from the Census's own MR definition and published like the district crosswalk, or dropped. The plan's "5-digit MR id" had nothing to point at and is gone. |
+| 5 | **NITI's SDG Index and MPI are state-level**; district scores exist only for the eight North-Eastern states, and **no district per-capita-income file exists at all**. | `sdg_score`, `poverty` and the new `per_capita` lens are **state-level**. The plan says so and forbids mapping a state figure onto a district. |
+| 6 | **India's UNESCO list is 45 properties, not 42 or 43** (37 cultural + 7 natural + 1 mixed — the plan's own arithmetic already said 45). UNESCO's site is 403 on every path; the **PIB annexure works**. | Plan 3 now says 45 and prints the number the PIB list carries. The PIB route is a Government work — a licence improvement. |
+| 7 | **MoEFCC publishes no protected-area list.** The apex host answers but has no list file; Protected Planet needs a token and the WDPA is not CC-licensed. | The parks half of the wonders layer **does not ship**, and the Almanac says why. |
+| 8 | **GEM's unit-level plant data is form-gated** — a POST to a Supabase RPC and then a presigned S3 URL; the data-explorer page 403s. Only country-level summary CSVs are fetchable. | Per-plant MW is **not available**. A plant shows its type and `null` capacity, never 0 MW. |
+| 9 | **The ports route is `shipmin.gov.in`**, not `mport.gov.in` (dead) — and its `.xls` is BIFF8. | Plan 3 Task 3 now uses the working host. The BIFF reader (already committed to by Plan 2 Task 5) now has **three** consumers: the MoSPI SDP, the C-01 religion file and the ports file. |
+| 10 | **CEA's Excel UUID rotates monthly.** The dashboard page must be scraped on every run. | Plan 3 Task 2 says so; a hardcoded UUID would rot within a month. |
+| 11 | **AAI's airport-wise traffic is PDF-only**, Hindi-first, dense tables. | Plan 3 Task 3 flags that it needs a careful parser, not a text scrape. |
+| 12 | **PLFS is PDF-only** (572 pp) and **its font layer is subsetted — naive extraction finds zero occurrences of "NIC"**. | Plan 2 Task 6 says a real text extractor is needed. |
+| 13 | **C-01 religion is BIFF8 `.xls`**, not OOXML. | The BIFF reader now has a second Census consumer. |
+| 14 | **The sub-district PCA is confirmed complete**: 5,988 tehsils with names and Total/Rural/Urban populations, and the full `TOT_WORK` / `MAIN_CL` / `MAIN_AL` / `MAIN_HH` / `MAIN_OT` worker-category columns. India's row is 1,210,854,977 total / 377,106,125 urban. | The crosswalk's tehsil sums and the Food and Production yields both come from this one official Government work. **SHRUG is not needed at all**, so its non-commercial licence never applies. |
+| 15 | **NFHS-5's publisher is dead** — IIPS's server 404s; only two third-party GitHub CSVs carry the data. | The Almanac must credit IIPS, not the account. |
+
+**What this changes about the user's request.** The seven top-bar cards and the city screen are
+**deliverable** — every source they rest on is reachable and government-published. Two things are
+smaller than the US build: **the city set is the ~298 UAs the Census publishes (58 % of urban
+India), not 393**, and **there are no metros** unless the 29 are hand-built from the Census's own
+definition. Both are now stated in the plans rather than promised.
+
+---
+
 ## 6. Deliberate differences that are **not** gaps
 
 These are choices the spec makes and states in the Almanac. They will make the India build look
@@ -297,6 +330,7 @@ different from the US one, and that is intended:
 | 2 | Add a task (or extend Plan 3 Task 1) to build `resources.json` for India, so the `Resources` toggle and the Almanac's Resources page work | Plan 3 |
 | 3 | Assign `web/js/ext/layers/**` to a task and rewrite the rows to India's set — remove Military and Trade routes, fix the Roads/Railroads source and the Wonders description | Plan 3 Task 5 |
 | 4 | Decide what the top bar's "Turn … · …" line says for a fixed 2011 census, and put `year` (or its removal) into `nation.json` | Plan 2 Task 6 |
+| 5a | The audit's corrections: the city count becomes "the UAs the Census publishes"; the metros become a hand-built, published crosswalk; `sdg_score`/`poverty`/`per_capita` become state-level; the UNESCO count becomes 45; the parks layer and per-plant MW become absent | Plan 2 Tasks 3, 6, 7; Plan 3 Tasks 2, 3, 4 — **applied, commit `50f6513`** |
 | 5 | ~~Resolve the UA workbook~~ — **done.** The official source works without `www.`; the district, urban-agglomeration **and basic-population-figures** workbooks are downloaded, hashed and parsed, so the cities *and* the crosswalk's tehsil sums both come from the Census's own files. **Still to do:** locate the Metropolitan Region table, or accept that the cities ship without their metro grouping | Plan 2 Task 3 |
 
 Gaps 1–4 are small and mechanical. Gap 5 was the only one that could stop a card from ever
