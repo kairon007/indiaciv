@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- **One dependency: `rasterio`,** for the ESA WorldCover land cover (Task 14). Everything else is
+- **One dependency: `rasterio`,** for the ESA WorldCover land cover (Task 11). Everything else is
   standard-library-only; `pyproject.toml` grows exactly one entry.
 - **`usaciv` at `/Users/amitkairon/Downloads/usaciv` is never modified.** It stays a working, independently runnable US build. `indiaciv` lives at `/Users/amitkairon/Downloads/indiaciv`.
 - **`null` never means `0`.** Missing data stays missing, everywhere, in every file.
@@ -195,7 +195,7 @@ for marker in ("pyproject.toml", "pipeline", "web", "tests"):
 
 SKIP_DIRS = {".git", ".venv", "__pycache__", "node_modules", "scripts", ".superpowers"}
 # The plan and spec describe the rename, so the mechanical rules would corrupt them
-# (Task 11 would read "city_sectors.json" where it means the map's "districts.json").
+# (Task 12 would read "city_sectors.json" where it means the map's "districts.json").
 SKIP_PATHS = {("docs", "superpowers")}
 ROOT_SKIP = {"data"}          # the raw/interim caches, at the top level only
 WRITE_SKIP = {"web/data"}     # generated output: files are renamed, never edited
@@ -371,7 +371,7 @@ output. Then check nothing else in the tree still names the old project:
 grep -rn "usaciv" pipeline/ web/ --include=*.py --include=*.js --include=*.html | head
 ```
 
-Expected: no hits. (`docs/`, `README.md` and `.idea/` still say "usaciv" and are Task 13's
+Expected: no hits. (`docs/`, `README.md` and `.idea/` still say "usaciv" and are Task 14's
 business.)
 
 **b. A 124 KB JetBrains IDE cache is tracked.** `.idea/caches/` was swept into the root
@@ -2151,7 +2151,7 @@ git add pipeline/build/world.py docs/DATA_CONTRACTS.md web/js/render/art/terrain
 
 ---
 
-### Task 14: Source — ESA WorldCover 10 m land cover
+### Task 11: Source — ESA WorldCover 10 m land cover
 
 **Files:**
 - Create: `indiaciv/pipeline/sources/worldcover.py`
@@ -2279,7 +2279,7 @@ git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(sour
 
 ---
 
-### Task 11: Point the check gate at India
+### Task 12: Point the check gate at India
 
 **Files:**
 - Modify: `indiaciv/pipeline/check.py`
@@ -2364,7 +2364,7 @@ git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q
 
 ---
 
-### Task 12: Country copy in the browser
+### Task 13: Country copy in the browser
 
 **Files:**
 - Modify: `indiaciv/web/index.html`
@@ -2463,7 +2463,7 @@ git add web/ && git -c user.name="mavis" -c user.email="mavis@localhost" commit 
 
 ---
 
-### Task 13: Plan 1 acceptance
+### Task 14: Plan 1 acceptance
 
 **Files:**
 - Modify: `indiaciv/README.md`
