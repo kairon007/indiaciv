@@ -119,11 +119,11 @@ def good_doc():
                   {"id": "landmark", "kind": "landmark", "curated": True, "text": "t"}],
         "wonders": [{"id": f"nps-P{k}", "name": "P", "short": "P", "kind": "natural", "rule": "national_park",
                      "rank": k, "metrics": {"visits": 10, "year": 2025}, "x": 1.0, "y": 1.0, "cell": 0,
-                     "cells": [0, 1] if k == 1 else None, "district": "01001", "mr": "10000", "state": "AL",
+                     "cells": [0, 1] if k == 1 else None, "district": "0101", "mr": "10000", "state": "UP",
                      "curated": False} for k in range(1, 31)]
                    + [{"id": "nhl-1", "name": "L", "short": "L", "kind": "landmark", "rule": "landmark", "rank": 1,
                        "metrics": {}, "x": 1.0, "y": 1.0, "cell": 3, "cells": None, "district": None, "mr": None,
-                       "state": "AL", "curated": True}],
+                       "state": "UP", "curated": True}],
     }
 
 
