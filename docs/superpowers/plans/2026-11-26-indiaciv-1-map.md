@@ -2270,10 +2270,49 @@ for k, n in c.most_common():
 trees around **20%**. That is what India looks like. The OSM land-use layer it replaces
 mapped farmland at only 0.3% of the country's area, which made the map read as half forest.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 5: Wire the grid into the world builder**
+
+The builder must use the WorldCover grid for the land cover whenever the interim exists,
+and fall back to the OSM land use when it does not. Without this the map keeps reading as
+half forest.
+
+In `pipeline/build/world.py`, add a `_WorldCoverIndex` beside the existing `_CoverIndex`:
+it samples the grid at a map-km point (convert the point to lon/lat with the projection's
+inverse, then to a grid cell), and returns the WorldCover class, mapped through
+`india_cover.WORLDCOVER_CLASS` to a cover id. Class 80 (water) has no cover id and must
+be treated as *no cover* rather than as land.
+
+Then, in the land-cover block, prefer the WorldCover samples and fall back to the OSM
+polygons when `load_interim("worldcover")` raises `FileNotFoundError`. Print which source
+was used, and have `world.json`'s cover note say so — the Almanac must not claim a
+land-cover source that was not used.
+
+**Verify the result**, which is the whole point of the task:
 
 ```bash
-git add pipeline/sources/worldcover.py pipeline/build/india_cover.py pyproject.toml uv.lock tests/test_worldcover.py
+uv run python -m pipeline build world --deps
+uv run python -c "
+import json
+from collections import Counter
+w = json.load(open('web/data/world.json'))
+owner = w['owner']
+names = {r['id']: r['name'] for r in w['tables']['cover']}
+c = Counter(w['cover'][i] for i,o in enumerate(owner) if o >= 0)
+for cid, n in c.most_common():
+    print(f'   {cid:>2} {names.get(cid,"?"):<18} {n:>5}  {100*n/2026:5.1f}%')
+"
+```
+
+Cropland should now be roughly **40%** of the land hexes and forest roughly **20%**, against
+the OSM-derived 2.9% and 50.6%. If the mix has not moved, the grid is not being sampled —
+check the grid's row order (row 0 must be the **northernmost** row) and that the grid's
+`bbox` and `step` match what the builder assumes, before anything else.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add pipeline/sources/worldcover.py pipeline/build/india_cover.py pipeline/build/world.py \
+        pyproject.toml uv.lock tests/test_worldcover.py
 git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(sources): esa worldcover 10m land cover for india"
 ```
 
@@ -2340,6 +2379,10 @@ message strings with "district". The file it reads is now `web/data/districts.js
 If the function reads `s["fips"]`, change it to `s["code"]`.
 
 - [ ] **Step 4: Run the check**
+
+Before running it, fix one stale read: `pipeline/check.py` reads `_world.county_samples`,
+which Task 2 renamed to `_world.district_samples`. Left as it is, the district-coverage
+line fails with "interim missing" on a perfectly good build.
 
 ```bash
 cd /Users/amitkairon/Downloads/indiaciv
