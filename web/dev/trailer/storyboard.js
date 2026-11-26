@@ -267,8 +267,8 @@ export function buildStoryboard(stage, cfg = CONFIG) {
   const figs = (fig) => groups.flatMap((g) => Array(fig[g.key] || 0).fill(g.key));
   const spec = (cit.specialists || []).find((s) => s.row === "workforce" && s.ratio > 1) || null;
   const specLabel = spec ? groups.find((g) => g.key === spec.key)?.label : null;
-  const badge = badgeOf(data.districts, sj.id);
-  const dists = cityDistricts(data.districts, data.military, sj.id).slice(0, 2);
+  const badge = badgeOf(data.city_sectors, sj.id);
+  const dists = cityDistricts(data.city_sectors, data.military, sj.id).slice(0, 2);
   // The district's own location quotient: the same number its map plaque shows (≥ when suppressed districts make
   // it a lower bound), and the leading industry inside it by name.
   const lqLine = (d) => {
@@ -287,7 +287,7 @@ export function buildStoryboard(stage, cfg = CONFIG) {
       { label: "United States", figs: figs(natW.figures), hi: spec?.key, ratio: spec ? `${oneIn(spec.national)} workers` : "" },
     ],
     districts: dists.map((d) => ({ icon: d.icon, name: d.name, line: lqLine(d) })),
-    source: `Census ${data.citizens.vintage} · BEA GDP · ${data.districts.vintage}`,
+    source: `Census ${data.citizens.vintage} · BEA GDP · ${data.city_sectors.vintage}`,
   };
   const CITY_T = T_TRADE - T_CITY, FLY = 1.7, CITY_IN = 0.6;
   // frame: the metro in the left part of the frame (the panel covers the right 45%)

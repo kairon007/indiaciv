@@ -22,7 +22,10 @@ for marker in ("pyproject.toml", "pipeline", "web", "tests"):
             f"(missing {marker!r}). This script must live at <project>/scripts/rename_vocabulary.py."
         )
 
-SKIP_DIRS = {".git", ".venv", "__pycache__", "node_modules", "scripts"}
+SKIP_DIRS = {".git", ".venv", "__pycache__", "node_modules", "scripts", ".superpowers"}
+# The plan and spec describe the rename, so the mechanical rules would corrupt them
+# (Task 11 would read "city_sectors.json" where it means the map's "districts.json").
+SKIP_PATHS = {("docs", "superpowers")}
 ROOT_SKIP = {"data"}          # the raw/interim caches, at the top level only
 WRITE_SKIP = {"web/data"}     # generated output: files are renamed, never edited
 TEXT_SUFFIXES = {".py", ".js", ".md", ".html", ".css", ".json", ".txt"}
@@ -74,6 +77,8 @@ def file_targets() -> list[Path]:
         if parts[0] in ROOT_SKIP:
             continue
         if any(part in SKIP_DIRS for part in parts):
+            continue
+        if parts[:2] in SKIP_PATHS:
             continue
         if path.suffix.lower() not in TEXT_SUFFIXES:
             continue

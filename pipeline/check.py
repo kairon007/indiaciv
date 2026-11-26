@@ -396,7 +396,7 @@ def check_states(r: Report, states, ctx: dict | None, yield_keys=YIELD_KEYS) -> 
         return
     fails_before = r.count("FAIL")
     if ctx and [s.get("code") for s in states] != [s.get("code") for s in ctx["states"]]:
-        r.fail("states.json: not in the same order (fips) as world.json states")
+        r.fail("states.json: not in the same order (code) as world.json states")
     for s in states:
         what = f"states.json {s.get('abbr') if isinstance(s, dict) else s!r}"
         if not need_keys(r, what, s, ["code", "abbr", "name", "ranks"] + ECON_KEYS):
@@ -671,7 +671,7 @@ def check_counties(r: Report, doc, ctx: dict | None, city_ids: set | None) -> No
             elif not is_num(v) or (fmt[k] == "pct" and not 0 <= v <= 1) or (k in ("population", "land_km2", "density") and v < 0):
                 errs[f"{k} out of range"] += 1
         if not (isinstance(rec["district_code"], str) and re.fullmatch(r"\d{5}", rec["district_code"])):
-            errs["geoid not 5 digits"] += 1
+            errs["district_code not 5 digits"] += 1
         if city_ids is not None and rec["mr"] is not None and rec["mr"] not in city_ids:
             errs["mr not a cities.json id"] += 1
     if errs:

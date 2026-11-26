@@ -421,7 +421,7 @@ def build() -> None:
                  "specialty_jobs": SPECIALTY_JOBS, "specialty_share": SPECIALTY_SHARE,
                  "max_per_city": MAX_PER_CITY, "harbor_needs_water": True, "badge_lq": BADGE_LQ,
                  "badge_share": BADGE_SHARE, "college_share": COLLEGE_SHARE, "text": RULE_TEXT,
-                 "county_note": "District districts use the same rule without the Harbor water test."},
+                 "county_note": "Industry districts use the same rule without the Harbor water test."},
         "catalog": catalog,
         "industries": industries,
         "national": {"emp": m.us_emp, "avg_pay": round(m.us_wages / m.us_emp)},
