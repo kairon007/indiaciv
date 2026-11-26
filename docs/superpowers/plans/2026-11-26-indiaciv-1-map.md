@@ -1531,6 +1531,17 @@ Expected: the fetch takes several minutes and reports the size; the process prin
 
 - [ ] **Step 3: Verify the layers that matter**
 
+**The expected sizes, measured on the real extract on 2026-11-26:** roads 4,333,599 (of which
+215,311 are the major classes), rail 68,798, water 190,763, waterways 139,624, landuse 354,958,
+natural 35,319, places 215,521, pois 249,099, transport 31,976, buildings 9,978,664.
+
+Read the whole extract as it stands and that is **15.6 million features**, which serialised to
+**5.5 GB** of interim JSON at **7.5 GB** peak memory and 8.7 minutes — measured, not estimated.
+`usaciv`'s entire `web/data/` is 6 MB. With the buildings layer skipped and the roads filtered to
+the major classes, the interim holds about **1.3 million features** and a few hundred MB, and the
+process needs about a gigabyte. That is the difference between a shippable artefact and an
+unusable one.
+
 ```bash
 cd /Users/amitkairon/Downloads/indiaciv
 uv run python -c "
