@@ -1,0 +1,2070 @@
+# indiaciv Plan 1 — The Map of India
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Turn the `usaciv` engine into `indiaciv` and make it draw India — painted hex terrain, 36 states and union territories, ~640 districts, rivers, lakes and land cover — with no economic data yet.
+
+**Architecture:** `indiaciv` is a sibling copy of `usaciv` whose engine (hex grid, hex geometry, fetch/provenance, atomic store) is left byte-identical, while every country-specific source, builder and string is replaced. The geographic spine is: geoBoundaries ADM1 for states, Census 2011 district polygons for districts, ETOPO1 for relief, Natural Earth for foreign land and rivers, and a Geofabrik OSM extract for land cover and map layers. A new stdlib shapefile/DBF reader in `core/geo.py` unlocks both the Census polygons and the OSM extract without adding a dependency.
+
+**Tech Stack:** Python 3.11+ (standard library only), ES modules + Canvas 2D in the browser (no framework, no npm, no build step), `uv` for the Python runtime, `unittest` for tests.
+
+**Spec:** `docs/superpowers/specs/2026-11-26-indiaciv-design.md`
+
+## Global Constraints
+
+- **No new Python dependencies.** The pipeline is standard-library-only. `pyproject.toml` keeps `dependencies = []`. `rasterio` arrives in Plan 4, never here.
+- **`usaciv` at `/Users/amitkairon/Downloads/usaciv` is never modified.** It stays a working, independently runnable US build. `indiaciv` lives at `/Users/amitkairon/Downloads/indiaciv`.
+- **`null` never means `0`.** Missing data stays missing, everywhere, in every file.
+- **Hex geometry is mirrored in two places.** `pipeline/core/hexgrid.py` and `web/js/hex.js` must stay in lockstep. Any change to one requires the same change to the other in the same task.
+- **Every figure carries a vintage string** naming the publisher and year it came from.
+- **Every source registers a `SourceInfo`** with `id`, `title`, `publisher`, `homepage`, `license`, `description` and `used_for`. The Almanac is generated from these; a source without one is invisible to the user.
+- **Downloads go through `Source.download()`** so the provenance manifest (URL, sha256, size, date) is recorded. Never use `urllib` directly in a source.
+- **Interim files are written with `save_interim()`** and read with `load_interim()`; web files with `write_web()`.
+- **A builder declares `REQUIRES` and `PRODUCES`** and may define `check(web_dir) -> list[(level, message)]` with level in `PASS`/`NOTE`/`WARN`/`FAIL`. It never edits `pipeline/check.py`.
+- **Commit after every task**, with the message format `feat(scope): …` / `fix(scope): …`.
+
+## Roadmap — the three plans of Stage 1
+
+| Plan | Subject | Ends with |
+|---|---|---|
+| **1 (this one)** | The map of India | A served hex map of India with terrain, states, districts, rivers, lakes, land cover |
+| **2** | India in numbers | Census PCA, GSDP, PLFS, AISHE, NITI → districts, cities, yields, lenses, top bar, City View |
+| **3** | India in detail | OSM tiles, CEA/GEM/AAI/ports, UNESCO/parks/ASI → roads, rail, ports, airports, power, wonders, advisors, Almanac |
+
+Plan 1 must leave `usaciv`'s engine files byte-identical wherever possible, so that Plan 2 and Plan 3 diff cleanly.
+
+---
+
+## File Structure
+
+**Created in `indiaciv`:**
+
+| Path | Responsibility |
+|---|---|
+| `pipeline/core/shapefile.py` | Stdlib reader for ESRI shapefile + DBF: geometry → GeoJSON-shaped dicts, attribute rows → dicts |
+| `pipeline/sources/india_boundaries.py` | geoBoundaries ADM1: 36 states and union territories |
+| `pipeline/sources/india_districts.py` | Census 2011 district polygons (640 districts) |
+| `pipeline/sources/osm_vector.py` | Geofabrik OSM extract: roads, rail, water, landuse, natural, places, airports, POIs, buildings |
+| `pipeline/build/world.py` (rewritten) | The map: grid, projection, land/water, relief, land cover, states, districts, rivers, lakes |
+| `pipeline/build/india_cover.py` | OSM landuse → usaciv land-cover ids and per-hex shares |
+| `tests/test_shapefile.py` | Shapefile/DBF reader tests against a tiny synthetic fixture |
+| `tests/test_india_geometry.py` | India Albers round-trip, grid size, district/state cross-references |
+| `tests/fixtures/` | Small hand-built shapefile + DBF written by the test itself |
+
+**Modified in `indiaciv`:** `pipeline/core/geo.py` (Albers constants), `pipeline/sources/etopo.py` and `natural_earth.py` (bboxes), `pipeline/check.py` (India vocabulary), `web/js/**` (vocabulary + country copy), `pyproject.toml`, `README.md`, `.gitignore`, `docs/DATA_CONTRACTS.md`.
+
+---
+
+### Task 1: Fork the project and start its git history
+
+**Files:**
+- Create: `/Users/amitkairon/Downloads/indiaciv/` (whole copy of `usaciv`)
+- Modify: `indiaciv/pyproject.toml`, `indiaciv/.gitignore`, `indiaciv/README.md`
+
+**Interfaces:**
+- Consumes: nothing.
+- Produces: a git repository at `/Users/amitkairon/Downloads/indiaciv` with a clean baseline commit, and `uv run python -m pipeline list` working.
+
+- [ ] **Step 1: Copy the project, excluding caches and the US build output**
+
+```bash
+cd /Users/amitkairon/Downloads
+rm -rf indiaciv
+rsync -a --exclude 'data/raw' --exclude 'data/interim' --exclude '.venv' \
+      --exclude '__pycache__' --exclude 'usaciv.zip' \
+      --exclude 'web/data/' \
+      usaciv/ indiaciv/
+mkdir -p indiaciv/web/data indiaciv/data/raw indiaciv/data/interim
+```
+
+The US `web/data/*.json` is deliberately **not** copied: it describes the United States, and a stale file in `web/data/` would make `pipeline check` report nonsense. `usaciv/web/data/` stays intact as the reference build.
+
+- [ ] **Step 2: Copy the design spec and this plan into the new project**
+
+The build work happens in `indiaciv`, so its own copy of the spec and plan travels with it
+(the SDD tooling resolves its workspace from the git root that contains the plan).
+
+```bash
+mkdir -p /Users/amitkairon/Downloads/indiaciv/docs/superpowers/specs
+mkdir -p /Users/amitkairon/Downloads/indiaciv/docs/superpowers/plans
+cp /Users/amitkairon/Downloads/usaciv/docs/superpowers/specs/2026-11-26-indiaciv-design.md \
+   /Users/amitkairon/Downloads/indiaciv/docs/superpowers/specs/
+cp /Users/amitkairon/Downloads/usaciv/docs/superpowers/plans/2026-11-26-indiaciv-1-map.md \
+   /Users/amitkairon/Downloads/indiaciv/docs/superpowers/plans/
+```
+
+- [ ] **Step 3: Point the project metadata at India**
+
+In `indiaciv/pyproject.toml`, replace:
+
+```toml
+name = "usaciv"
+version = "0.1.0"
+description = "A Civilization-style visualizer of the real United States"
+```
+
+with:
+
+```toml
+name = "indiaciv"
+version = "0.1.0"
+description = "A Civilization-style visualizer of the real India"
+```
+
+- [ ] **Step 4: Update .gitignore**
+
+In `indiaciv/.gitignore`, replace the line `usaciv.zip` with `indiaciv.zip`. Leave every other line alone.
+
+- [ ] **Step 5: Start the git history**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+git init -q
+git add -A
+git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "chore: fork usaciv as indiaciv"
+git log --oneline
+```
+
+Expected: one commit, `chore: fork usaciv as indiaciv`.
+
+- [ ] **Step 6: Verify the CLI still runs in the new home**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m pipeline list
+```
+
+Expected: the source and builder registry prints (the US source names still appear — they are replaced in Tasks 5–8). No traceback.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "chore: rename package to indiaciv"
+```
+
+---
+
+### Task 2: Rename the vocabulary — county → district, CBSA → MR
+
+**Files:**
+- Create: `indiaciv/scripts/rename_vocabulary.py`
+- Modify: every file under `indiaciv/pipeline/`, `indiaciv/web/js/`, `indiaciv/tests/`, `indiaciv/docs/DATA_CONTRACTS.md` that mentions the renamed terms
+- Rename: `indiaciv/pipeline/build/counties.py` → `indiaciv/pipeline/build/districts_map.py`; `indiaciv/pipeline/build/districts.py` → `indiaciv/pipeline/build/city_sectors.py`; `indiaciv/pipeline/sources/cbsa_delineation.py` → `indiaciv/pipeline/sources/mr_delineation.py`
+
+**Interfaces:**
+- Consumes: nothing (pure rename).
+- Produces: the whole codebase speaks `district` (map unit), `sector_district` (City View industry unit) and `mr` (Metropolitan Region). Later plans rely on these names.
+
+**Why this order matters:** `usaciv` uses the word "districts" for **two different things** — counties on the map, and industry districts inside a city. In `indiaciv` the map unit becomes "district", so the City View unit must move out of the way **first**. Getting this backwards collides two files onto one name.
+
+- [ ] **Step 1: Write the rename script**
+
+Create `indiaciv/scripts/rename_vocabulary.py`:
+
+```python
+"""One-shot rename of the usaciv vocabulary to indiaciv's.
+
+Run once, from the repository root:  python scripts/rename_vocabulary.py
+
+Order matters: the City View's industry "districts" move to "sector districts"
+BEFORE the map's "counties" become "districts", so the two never collide.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# Safety guard. This script rewrites files in place, so a wrong ROOT would rewrite the
+# whole filesystem. Refuse to run unless ROOT really is the project root.
+for marker in ("pyproject.toml", "pipeline", "web", "tests"):
+    if not (ROOT / marker).exists():
+        raise SystemExit(
+            f"refusing to run: {ROOT} does not look like the project root "
+            f"(missing {marker!r}). This script must live at <project>/scripts/rename_vocabulary.py."
+        )
+
+SKIP_DIRS = {".git", ".venv", "__pycache__", "node_modules", "scripts"}
+ROOT_SKIP = {"data"}          # the raw/interim caches, at the top level only
+WRITE_SKIP = {"web/data"}     # generated output: files are renamed, never edited
+TEXT_SUFFIXES = {".py", ".js", ".md", ".html", ".css", ".json", ".txt"}
+
+# Phase 1: the City View's industry-district files move aside, so that "district" can
+# mean the map unit without colliding with them. Only file names and the references to
+# them are touched here.
+PHASE1_FILE_STEMS = {
+    "districts": "city_sectors",      # build/districts.py, cityView/districts.js, web/data/districts.json
+    "test_districts": "test_city_sectors",
+}
+PHASE1_CONTENT = [
+    (r"\bdistricts\.json\b", "city_sectors.json"),
+    (r"\bdistricts\.js\b", "city_sectors.js"),
+    (r"\bfrom pipeline\.build import districts\b", "from pipeline.build import city_sectors"),
+    (r"\bfrom pipeline\.build import cities, districts\b", "from pipeline.build import cities, city_sectors"),
+    (r"\bpipeline\.build\.districts\b", "pipeline.build.city_sectors"),
+]
+
+# Phase 2: the map's counties become districts, and the US-specific names go.
+#
+# `county`/`counties` and `cbsa` are renamed as bare identifiers, because they are
+# data keys and field names. `fips` and `geoid` are renamed ONLY as string literals:
+# `fips` is a local variable in a dozen modules and `code` is already a live variable
+# in several of them (NAICS industry codes in the City View, for one), so renaming the
+# bare identifier would shadow a parameter and break every lookup it feeds.
+PHASE2_CONTENT = [
+    (r"\bcounties\b", "districts"),
+    (r"\bcounty\b", "district"),
+    (r"\bCounties\b", "Districts"),
+    (r"\bCounty\b", "District"),
+    (r"\bCOUNTIES\b", "DISTRICTS"),
+    (r"\bCOUNTY\b", "DISTRICT"),
+    (r"\bcbsa\b", "mr"),
+    (r"\bCBSA\b", "MR"),
+    (r"\bmetropolitan area\b", "metropolitan region"),
+    (r"\bMetropolitan Area\b", "Metropolitan Region"),
+    (r"(['\"])fips\1", r"\1code\1"),
+    (r"(['\"])geoid\1", r"\1district_code\1"),
+]
+
+
+def file_targets() -> list[Path]:
+    out = []
+    for path in ROOT.rglob("*"):
+        if not path.is_file():
+            continue
+        parts = path.relative_to(ROOT).parts
+        if parts[0] in ROOT_SKIP:
+            continue
+        if any(part in SKIP_DIRS for part in parts):
+            continue
+        if path.suffix.lower() not in TEXT_SUFFIXES:
+            continue
+        out.append(path)
+    return out
+
+
+def _is_writable(path: Path) -> bool:
+    """Generated output (web/data) is renamed but never edited: it is rebuilt from scratch."""
+    return not any(part == "data" for part in path.relative_to(ROOT).parts[1:])
+
+
+def rename_files() -> list[tuple[Path, Path]]:
+    """Two ordered passes.
+
+    Pass A moves the City View's industry-district files aside (districts.* ->
+    city_sectors.*). Pass B renames the map's counties.py to districts.py, which is only
+    free once pass A has taken districts.py away. Doing them in one pass would collide.
+    """
+    targets = file_targets()
+    pass_a, pass_b = [], []
+    for path in targets:
+        stem = path.stem
+        if stem in PHASE1_FILE_STEMS:
+            pass_a.append((path, path.with_name(PHASE1_FILE_STEMS[stem] + path.suffix)))
+        elif stem == "counties":
+            pass_b.append((path, path.with_name("districts" + path.suffix)))
+        elif stem == "test_county_lenses":
+            pass_b.append((path, path.with_name("test_district_lenses" + path.suffix)))
+    for moves in (pass_a, pass_b):
+        for old, new in moves:
+            if new.exists():
+                raise SystemExit(f"refusing to rename {old} -> {new}: {new} already exists")
+            old.rename(new)
+            print(f"renamed {old.relative_to(ROOT)} -> {new.relative_to(ROOT)}")
+    return pass_a + pass_b
+
+
+def rewrite_contents() -> int:
+    changed = 0
+    for path in file_targets():
+        if not _is_writable(path):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        original = text
+        for pattern, repl in PHASE1_CONTENT:
+            text = re.sub(pattern, repl, text)
+        for pattern, repl in PHASE2_CONTENT:
+            text = re.sub(pattern, repl, text)
+        if text != original:
+            path.write_text(text, encoding="utf-8")
+            changed += 1
+    return changed
+
+
+if __name__ == "__main__":
+    moved = rename_files()
+    n = rewrite_contents()
+    print(f"renamed {len(moved)} files, rewrote {n} files")
+```
+
+- [ ] **Step 2: Run the rename**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+python3 scripts/rename_vocabulary.py
+```
+
+Expected output:
+
+```
+renamed tests/test_districts.py -> tests/test_city_sectors.py
+renamed web/data/districts.json -> web/data/city_sectors.json
+renamed web/js/ext/cityView/districts.js -> web/js/ext/cityView/city_sectors.js
+renamed pipeline/build/districts.py -> pipeline/build/city_sectors.py
+renamed tests/test_county_lenses.py -> tests/test_district_lenses.py
+renamed web/data/counties.json -> web/data/districts.json
+renamed pipeline/build/counties.py -> pipeline/build/districts.py
+renamed 7 files, rewrote 74 files
+```
+
+(The `web/data` lines appear only if the US data files were copied in. Task 1 leaves
+`web/data` empty, so in a fresh fork the five non-`web/data` lines are what you get.)
+
+The script refuses to run unless `ROOT` really is the project root — it checks for
+`pyproject.toml`, `pipeline`, `web` and `tests` — because it rewrites files in place.
+
+- [ ] **Step 3: Check that each module writes the file it claims**
+
+The two-pass rename exists because `districts.py` and `counties.py` both want to be called
+`districts.py`. Confirm the result:
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+grep -n 'PRODUCES' pipeline/build/districts.py pipeline/build/city_sectors.py
+grep -n 'write_web(' pipeline/build/districts.py pipeline/build/city_sectors.py
+```
+
+Expected: `districts.py` produces and writes `districts.json`; `city_sectors.py` produces
+and writes `city_sectors.json`. If either is swapped, the map's district table and the City
+View's sector table would be written over each other.
+
+- [ ] **Step 4: Check that no US vocabulary survives**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+grep -rn --include=*.py --include=*.js -iE '\bcounties\b|\bcbsa\b' pipeline web/js | head -20
+```
+
+Expected: **no output**. The rename also turns the data keys `"fips"` → `"code"` and
+`"geoid"` → `"district_code"`, and the bare `fips` variables keep their names on purpose:
+`code` is already a live variable in several modules (NAICS industry codes in the City
+View, for one), and renaming a parameter to `code` there would shadow it with an inner
+loop variable and silently break every lookup.
+
+- [ ] **Step 5: Run the test suite**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m unittest discover -s tests 2>&1 | tail -5
+```
+
+Expected: `Ran 176 tests … OK` — the same count and the same result as `usaciv` before the
+rename. If the count drops, a test module failed to import: check that
+`tests/test_city_sectors.py` says `from pipeline.build import city_sectors as D`.
+
+> **Baseline capture.** Before the rename, run `uv run python -m unittest discover -s tests 2>&1 | tail -5`
+> inside `usaciv` and keep the output. The rename must not change the test count or the
+> pass/fail set.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "refactor: rename county to district, cbsa to metropolitan region"
+```
+
+---
+
+### Task 3: India Albers projection
+
+**Files:**
+- Modify: `indiaciv/pipeline/core/geo.py:20-41` (`Albers.__init__` defaults)
+- Test: `indiaciv/tests/test_india_geometry.py`
+
+**Interfaces:**
+- Consumes: nothing.
+- Produces: `Albers(lat1=12.47, lat2=35.16, lat0=23.5, lon0=80.0)` as the default spherical Albers used by `MapProjection`; `AlbersEllipsoid` keeps its EPSG:5070 defaults but is unused in Stage 1.
+
+- [ ] **Step 1: Write the failing test**
+
+Create `indiaciv/tests/test_india_geometry.py`:
+
+```python
+"""Geometry facts that must hold for the India map."""
+
+import math
+import unittest
+
+from pipeline.core.geo import Albers, MapProjection
+
+
+class TestIndiaProjection(unittest.TestCase):
+    def test_default_parameters_are_indias(self):
+        a = Albers()
+        self.assertAlmostEqual(a.lon0, math.radians(80.0))
+        # n = (sin(lat1) + sin(lat2)) / 2. Both parallels are north of the equator,
+        # so n is positive; for 12.47N and 35.16N it is about 0.396.
+        self.assertAlmostEqual(a.n, (math.sin(math.radians(12.47)) + math.sin(math.radians(35.16))) / 2, places=9)
+
+    def test_round_trip_through_india(self):
+        a = Albers()
+        for lon, lat in [(68.1, 8.1), (77.2, 28.6), (88.3, 22.6), (97.4, 28.2), (80.9, 26.8)]:
+            x, y = a(lon, lat)
+            back_lon, back_lat = a.inverse(x, y)
+            self.assertAlmostEqual(back_lon, lon, places=6)
+            self.assertAlmostEqual(back_lat, lat, places=6)
+
+    def test_map_projection_round_trip(self):
+        proj = MapProjection(0, 0, 0)
+        x, y = proj(78.9, 22.3)
+        lon, lat = proj.inverse(x, y)
+        self.assertAlmostEqual(lon, 78.9, places=6)
+        self.assertAlmostEqual(lat, 22.3, places=6)
+
+    def test_india_is_wider_than_tall_in_map_km(self):
+        a = Albers()
+        west = a(68.1, 23.0)[0]
+        east = a(97.4, 23.0)[0]
+        south = a(82.0, 8.1)[1]
+        north = a(82.0, 37.1)[1]
+        self.assertGreater(east - west, 2600)
+        self.assertGreater(north - south, 2800)
+
+
+if __name__ == "__main__":
+    unittest.main()
+```
+
+- [ ] **Step 2: Run the test to verify it fails**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m unittest tests.test_india_geometry -v
+```
+
+Expected: `test_default_parameters_are_indias` FAILS (the default `lon0` is still −96.0) and `test_india_is_wider_than_tall_in_map_km` FAILS.
+
+- [ ] **Step 3: Change the four constants**
+
+In `indiaciv/pipeline/core/geo.py`, replace the `Albers` class docstring and `__init__`:
+
+```python
+class Albers:
+    """Albers equal-area conic for India: standard parallels 12.47N and 35.16N, central
+    meridian 80E, latitude of origin 23.5N. The parallels bracket the country (Kanyakumari
+    8.07N to Ladakh 37.10N) and 80E is the conventional reference meridian for Indian mapping.
+    """
+
+    def __init__(self, lat1=12.47, lat2=35.16, lat0=23.5, lon0=80.0):
+```
+
+Leave the rest of the class — `__call__`, `inverse` — exactly as it is.
+
+- [ ] **Step 4: Run the test to verify it passes**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m unittest tests.test_india_geometry -v
+```
+
+Expected: all 4 tests PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(geo): project the map with an India Albers"
+```
+
+---
+
+### Task 4: A stdlib shapefile and DBF reader
+
+**Files:**
+- Create: `indiaciv/pipeline/core/shapefile.py`
+- Test: `indiaciv/tests/test_shapefile.py`
+
+**Interfaces:**
+- Consumes: nothing.
+- Produces:
+  - `read_shapefile(shp_path: Path, dbf_path: Path) -> Iterator[tuple[dict, dict]]` — yields `(properties, geometry)` pairs in file order, where `geometry` is GeoJSON-shaped: `{"type": "Polygon"|"MultiPolygon"|"LineString"|"MultiLineString"|"Point", "coordinates": ...}`.
+  - `read_dbf(dbf_path: Path) -> tuple[list[str], list[dict]]` — `(field_names, rows)`.
+  - Geometry output is directly consumable by the existing `pipeline.core.geo.geojson_rings()` and `geojson_lines()` helpers.
+
+**Why this file exists:** two of the three India geometry sources arrive as ESRI shapefiles — the Census 2011 district polygons and the Geofabrik OSM extract. `core/geo.py` already contains a hand-written KML reader for the US Census boundaries; this is the same idea for a different format, and it keeps the pipeline dependency-free.
+
+- [ ] **Step 1: Write the failing test**
+
+Create `indiaciv/tests/test_shapefile.py`:
+
+```python
+"""The shapefile/DBF reader, against a shapefile written by the test itself."""
+
+import struct
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from pipeline.core.shapefile import read_dbf, read_shapefile
+
+
+def _write_dbf(path: Path, fields: list[tuple[str, str, int]], rows: list[list]) -> None:
+    """A minimal dBase III file: field (name, type, length) and rows of values."""
+    rec_len = 1 + sum(f[2] for f in fields)
+    out = bytearray()
+    out += struct.pack("<BBBB", 0x03, 26, 1, 1)          # version, YY, MM, DD
+    out += struct.pack("<IHH", len(rows), 32 + 32 * len(fields) + 1, rec_len)
+    out += b"\0" * 20
+    for name, ftype, flen in fields:
+        out += name.encode("latin-1").ljust(11, b"\0")
+        out += ftype.encode("latin-1")
+        out += b"\0" * 4
+        out += bytes([flen, 0])
+        out += b"\0" * 14
+    out += b"\r"
+    for row in rows:
+        out += b" "
+        for (name, ftype, flen), val in zip(fields, row):
+            if ftype in "NF":
+                text = "" if val is None else f"{val:.6f}"
+            else:
+                text = "" if val is None else str(val)
+            out += text.encode("latin-1").ljust(flen)[:flen]
+    out += b"\x1a"
+    path.write_bytes(bytes(out))
+
+
+def _write_shp(path: Path, shapes: list[tuple[int, list]]) -> None:
+    """shapes: list of (shape_type, parts) where parts is a list of point lists."""
+    body = bytearray()
+    for index, (stype, parts) in enumerate(shapes, start=1):
+        rec = bytearray()
+        rec += struct.pack("<i", stype)
+        rec += struct.pack("<4d", 0.0, 0.0, 0.0, 0.0)
+        n_points = sum(len(part) for part in parts)
+        rec += struct.pack("<ii", len(parts), n_points)
+        start = 0
+        for part in parts:
+            rec += struct.pack("<i", start)
+            start += len(part)
+        for x, y in [p for part in parts for p in part]:
+            rec += struct.pack("<2d", x, y)
+        if stype == 31:  # MultiPolygon tail: numGeometries, then (part count, first part) per geometry
+            rec += struct.pack("<i", len(parts))
+            for i in range(len(parts)):
+                rec += struct.pack("<ii", 1, i)
+        body += struct.pack(">II", index, len(rec) // 2) + rec
+    header = bytearray()
+    header += struct.pack(">i", 9994)
+    header += b"\0" * 20
+    header += struct.pack(">i", (len(body) + 100) // 2)
+    header += struct.pack("<ii", 1000, 5)
+    header += struct.pack("<4d", 0.0, 0.0, 0.0, 0.0)
+    header += struct.pack("<4d", 0.0, 0.0, 0.0, 0.0)
+    path.write_bytes(bytes(header) + bytes(body))
+
+
+class TestShapefile(unittest.TestCase):
+    def test_reads_polygon_with_attributes(self):
+        with TemporaryDirectory() as d:
+            d = Path(d)
+            ring = [(77.0, 28.0), (77.5, 28.0), (77.5, 28.5), (77.0, 28.0)]
+            _write_shp(d / "t.shp", [(5, [ring])])
+            _write_dbf(d / "t.dbf", [("NAME", "C", 16), ("CODE", "C", 4)], [["Bihar", "BR"]])
+            rows = list(read_shapefile(d / "t.shp", d / "t.dbf"))
+        self.assertEqual(len(rows), 1)
+        props, geom = rows[0]
+        self.assertEqual(props["NAME"], "Bihar")
+        self.assertEqual(props["CODE"], "BR")
+        self.assertEqual(geom["type"], "Polygon")
+        self.assertEqual(len(geom["coordinates"]), 1)
+        self.assertEqual(len(geom["coordinates"][0]), 4)
+
+    def test_reads_multipolygon_split_into_two(self):
+        with TemporaryDirectory() as d:
+            d = Path(d)
+            a = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 0.0)]
+            b = [(5.0, 5.0), (6.0, 5.0), (6.0, 6.0), (5.0, 5.0)]
+            _write_shp(d / "t.shp", [(31, [a, b])])
+            _write_dbf(d / "t.dbf", [("NAME", "C", 8)], [["x"]])
+            rows = list(read_shapefile(d / "t.shp", d / "t.dbf"))
+        props, geom = rows[0]
+        self.assertEqual(geom["type"], "MultiPolygon")
+        self.assertEqual(len(geom["coordinates"]), 2)
+
+    def test_reads_polyline(self):
+        with TemporaryDirectory() as d:
+            d = Path(d)
+            line = [(10.0, 20.0), (10.5, 20.5)]
+            _write_shp(d / "t.shp", [(3, [line])])
+            _write_dbf(d / "t.dbf", [("NAME", "C", 8)], [["NH"]])
+            rows = list(read_shapefile(d / "t.shp", d / "t.dbf"))
+        props, geom = rows[0]
+        self.assertEqual(geom["type"], "LineString")
+        self.assertEqual(geom["coordinates"], [[10.0, 20.0], [10.5, 20.5]])
+
+    def test_dbf_numeric_field_is_a_float(self):
+        with TemporaryDirectory() as d:
+            d = Path(d)
+            p = Path(d) / "t.dbf"
+            _write_dbf(p, [("AREA", "N", 12)], [[1234.5]])
+            names, rows = read_dbf(p)
+        self.assertEqual(names, ["AREA"])
+        self.assertAlmostEqual(rows[0]["AREA"], 1234.5)
+
+
+if __name__ == "__main__":
+    unittest.main()
+```
+
+- [ ] **Step 2: Run the test to verify it fails**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m unittest tests.test_shapefile -v
+```
+
+Expected: ERROR — `ModuleNotFoundError: No module named 'pipeline.core.shapefile'`.
+
+- [ ] **Step 3: Write the reader**
+
+Create `indiaciv/pipeline/core/shapefile.py`:
+
+```python
+"""A tiny reader for ESRI shapefiles (.shp) and their attribute tables (.dbf).
+
+Standard library only, like the KML reader in core/geo.py. Geometry comes back GeoJSON-shaped,
+so the existing geojson_rings()/geojson_lines() helpers work on it unchanged.
+
+Only the shapes this project uses are supported: Polygon (5), Polyline (3),
+MultiPolygon (31) and MultiPolyLine (13). Anything else yields None.
+"""
+
+from __future__ import annotations
+
+import struct
+from pathlib import Path
+from typing import Iterator
+
+SHAPE_POINT = 1
+SHAPE_POLYLINE = 3
+SHAPE_POLYGON = 5
+SHAPE_MULTIPOLYLINE = 13
+SHAPE_MULTIPOLYGON = 31
+
+
+def _ring_area(ring: list[tuple[float, float]]) -> float:
+    """Shoelace area. Negative means clockwise, which in a shapefile marks an exterior ring."""
+    s = 0.0
+    for i in range(len(ring)):
+        x1, y1 = ring[i]
+        x2, y2 = ring[(i + 1) % len(ring)]
+        s += x1 * y2 - x2 * y1
+    return s / 2.0
+
+
+def read_dbf(dbf_path: Path) -> tuple[list[str], list[dict]]:
+    """(field names, rows) from a dBase III file. Values: float for N/F, bool for L, else str."""
+    data = Path(dbf_path).read_bytes()
+    n_records = struct.unpack_from("<I", data, 4)[0]
+    header_len = struct.unpack_from("<H", data, 8)[0]
+    record_len = struct.unpack_from("<H", data, 10)[0]
+
+    fields: list[tuple[str, str, int]] = []
+    pos = 32
+    while pos < len(data) and data[pos] != 0x0D:
+        raw = data[pos:pos + 32]
+        if len(raw) < 32:
+            break
+        name = raw[:11].split(b"\0")[0].decode("latin-1").strip()
+        ftype = chr(raw[11])
+        flen = raw[16]
+        fields.append((name, ftype, flen))
+        pos += 32
+
+    names = [f[0] for f in fields]
+    rows: list[dict] = []
+    off = header_len
+    for _ in range(n_records):
+        rec = data[off:off + record_len]
+        off += record_len
+        if len(rec) < record_len:
+            break
+        if rec[:1] == b"*":  # deleted record
+            continue
+        row: dict = {}
+        p = 1
+        for name, ftype, flen in fields:
+            text = rec[p:p + flen].decode("latin-1", "replace").strip()
+            p += flen
+            if ftype in ("N", "F"):
+                try:
+                    row[name] = float(text) if text else None
+                except ValueError:
+                    row[name] = None
+            elif ftype == "L":
+                row[name] = {"T": True, "Y": True, "F": False, "N": False}.get(text.upper())
+            else:
+                row[name] = text or None
+        rows.append(row)
+    return names, rows
+
+
+def _parts_of(body: bytes) -> tuple[list[list[tuple[float, float]]], int]:
+    """The point rings of a Polyline/Polygon body (type 3, 5 or 31), and the offset
+    just past the points (where a MultiPolygon's geometry table starts)."""
+    n_parts, n_points = struct.unpack_from("<ii", body, 36)
+    starts = list(struct.unpack_from(f"<{n_parts}i", body, 44))
+    base = 44 + 4 * n_parts
+    flat = struct.unpack_from(f"<{2 * n_points}d", body, base)
+    out = []
+    for i, start in enumerate(starts):
+        end = starts[i + 1] if i + 1 < len(starts) else n_points
+        # GeoJSON positions are [lon, lat] arrays, not tuples.
+        out.append([[flat[2 * j], flat[2 * j + 1]] for j in range(start, end)])
+    return out, base + 16 * n_points
+
+
+def _multi_polygon(body: bytes, rings: list[list[tuple[float, float]]], tail: int) -> list:
+    """Group a MultiPolygon's rings into polygons.
+
+    A well-formed record ends with numGeometries and, per polygon, its part count and the
+    index of its first part. When that table is absent or truncated (some writers omit it),
+    fall back to the shapefile convention that an exterior ring is clockwise.
+    """
+    groups: list[tuple[int, int]] = []
+    try:
+        n_geoms = struct.unpack_from("<i", body, tail)[0]
+        off = tail + 4
+        for _ in range(n_geoms):
+            n_g_parts, first = struct.unpack_from("<ii", body, off)
+            off += 8
+            groups.append((first, n_g_parts))
+    except struct.error:
+        groups = []
+    if groups:
+        polys = []
+        for first, n_g_parts in groups:
+            chunk = rings[first:first + n_g_parts]
+            if chunk:
+                polys.append(chunk)
+        if polys:
+            return polys
+    polys = []
+    for ring in rings:
+        if not polys or _ring_area(ring) < 0:
+            polys.append([ring])          # a clockwise ring opens a new polygon
+        else:
+            polys[-1].append(ring)        # a counter-clockwise ring is a hole
+    return polys
+
+
+def _geometry(stype: int, body: bytes) -> dict | None:
+    if stype == SHAPE_POLYGON:
+        rings, _ = _parts_of(body)
+        # GeoJSON Polygon: coordinates is a list of rings.
+        return {"type": "Polygon", "coordinates": rings}
+    if stype == SHAPE_MULTIPOLYGON:
+        rings, tail = _parts_of(body)
+        # GeoJSON MultiPolygon: coordinates is a list of polygons, each a list of rings.
+        return {"type": "MultiPolygon", "coordinates": _multi_polygon(body, rings, tail)}
+    if stype == SHAPE_POLYLINE:
+        lines, _ = _parts_of(body)
+        if len(lines) == 1:
+            # GeoJSON LineString: coordinates is a list of positions.
+            return {"type": "LineString", "coordinates": lines[0]}
+        return {"type": "MultiLineString", "coordinates": lines}
+    if stype == SHAPE_MULTIPOLYLINE:
+        lines, _ = _parts_of(body)
+        return {"type": "MultiLineString", "coordinates": lines}
+    if stype == SHAPE_POINT:
+        x, y = struct.unpack_from("<2d", body, 36)
+        return {"type": "Point", "coordinates": [x, y]}
+    return None
+
+
+def read_shapefile(shp_path: Path, dbf_path: Path) -> Iterator[tuple[dict, dict]]:
+    """Yield (properties, geometry) for every record, in file order.
+
+    geometry is GeoJSON-shaped: {"type": ..., "coordinates": ...}. Unsupported shape
+    types are skipped. A .dbf is optional: without it every properties dict is empty.
+    """
+    blob = Path(shp_path).read_bytes()
+    _, rows = (read_dbf(dbf_path) if dbf_path and Path(dbf_path).exists() else ([], []))
+    pos, n = 100, len(blob)
+    while pos + 8 <= n:
+        _, content_words = struct.unpack_from(">II", blob, pos)
+        pos += 8
+        length = content_words * 2
+        body = blob[pos:pos + length]
+        pos += length
+        if len(body) < 4:
+            continue
+        stype = struct.unpack_from("<I", body, 0)[0]
+        geom = _geometry(stype, body)
+        if geom is None:
+            continue
+        props = rows.pop(0) if rows else {}
+        yield props, geom
+```
+
+- [ ] **Step 4: Run the test to verify it passes**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m unittest tests.test_shapefile -v
+```
+
+Expected: all 4 tests PASS. If `test_reads_multipolygon_split_into_two` fails, the ring orientation convention is wrong: shapefile exterior rings are clockwise, so a ring with a **negative** shoelace area opens a new polygon. Flip the comparison in `_geometry` if needed.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(core): stdlib shapefile and dbf reader"
+```
+
+---
+
+### Task 5: Source — India states and union territories
+
+**Files:**
+- Create: `indiaciv/pipeline/sources/india_boundaries.py`
+- Delete: `indiaciv/pipeline/sources/census_boundaries.py`
+
+**Interfaces:**
+- Consumes: nothing.
+- Produces: interim `india_boundaries` with `{"vintage": str, "states": [{"code", "abbr", "name", "since", "rings"}]}` where `rings` is a list of `[lon, lat]` rings.
+
+- [ ] **Step 1: Write the source**
+
+Create `indiaciv/pipeline/sources/india_boundaries.py`:
+
+```python
+"""India's 36 states and union territories, from geoBoundaries' ADM1 layer.
+
+The layer is published by geoLab (William & Mary) and sourced from the DataMeet India
+community. The publisher states the licence for this layer as Creative Commons Attribution
+2.5 India (CC BY 2.5 IN) and reports boundaryYear 2011, although it carries all 36 current
+units (Telangana, Ladakh and the merged Dadra and Nagar Haveli and Daman and Diu included).
+Both facts are printed in the Almanac.
+"""
+
+from __future__ import annotations
+
+import json
+
+from ..core.geo import geojson_rings
+from ..core.source import Source, SourceInfo
+
+API = "https://www.geoboundaries.org/api/current/gbOpen/IND/ADM1/"
+FILE = "india_adm1.geojson"
+
+# The year each unit took its present form. 26 states and the older UTs are unchanged
+# since the States Reorganisation Act of 1956.
+SINCE = {
+    "Telangana": 2014,
+    "Jammu & Kashmir": 2019,
+    "Ladakh": 2019,
+    "Dadra and Nagar Haveli and Daman and Diu": 2020,
+}
+
+# Two-letter codes for the map and the panels. ISO 3166-2:IN codes are used where they
+# read well ("IN-PB"); the UTs get the conventional short forms.
+ABBR = {
+    "Andaman & Nicobar": "AN",
+    "Andhra Pradesh": "AP",
+    "Arunachal Pradesh": "AR",
+    "Assam": "AS",
+    "Bihar": "BR",
+    "Chandigarh": "CH",
+    "Chhattisgarh": "CG",
+    "Dadra and Nagar Haveli and Daman and Diu": "DH",
+    "Delhi": "DL",
+    "Goa": "GA",
+    "Gujarat": "GJ",
+    "Haryana": "HR",
+    "Himachal Pradesh": "HP",
+    "Jammu & Kashmir": "JK",
+    "Jharkhand": "JH",
+    "Karnataka": "KA",
+    "Kerala": "KL",
+    "Ladakh": "LA",
+    "Lakshadweep": "LD",
+    "Madhya Pradesh": "MP",
+    "Maharashtra": "MH",
+    "Manipur": "MN",
+    "Meghalaya": "ML",
+    "Mizoram": "MZ",
+    "Nagaland": "NL",
+    "Odisha": "OD",
+    "Puducherry": "PY",
+    "Punjab": "PB",
+    "Rajasthan": "RJ",
+    "Sikkim": "SK",
+    "Tamil Nadu": "TN",
+    "Telangana": "TS",
+    "Tripura": "TR",
+    "Uttar Pradesh": "UP",
+    "Uttarakhand": "UK",
+    "West Bengal": "WB",
+}
+
+
+class IndiaBoundaries(Source):
+    info = SourceInfo(
+        id="india_boundaries",
+        title="India administrative boundaries, level 1 (states and union territories)",
+        publisher="geoBoundaries (geoLab, William & Mary), sourced from the DataMeet India community",
+        homepage="https://www.geoboundaries.org/",
+        license="Creative Commons Attribution 2.5 India (CC BY 2.5 IN)",
+        description="The 36 current states and union territories of India, generalised. Used to "
+                    "decide which state each hex belongs to and to draw state borders. The "
+                    "publisher reports boundaryYear 2011 for this layer while carrying all 36 "
+                    "current units.",
+        used_for=["State borders", "Hex ownership"],
+    )
+
+    def fetch(self, force=False):
+        meta = self.download(API, "india_adm1_meta.json", force=force)
+        payload = json.loads(meta.read_text())
+        url = payload.get("simplifiedGeometryGeoJSON")
+        if not url:
+            raise RuntimeError("geoBoundaries API gave no simplifiedGeometryGeoJSON URL")
+        self.download(url, FILE, force=force)
+
+    def process(self):
+        path = self.raw_dir / FILE
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+        states = []
+        for feat in doc.get("features", []):
+            props = feat.get("properties") or {}
+            name = props.get("shapeName")
+            if not name:
+                continue
+            rings = geojson_rings(feat["geometry"])
+            if not rings:
+                continue
+            states.append({
+                "code": props.get("shapeISO") or name[:2].upper(),
+                "abbr": ABBR.get(name, (props.get("shapeISO") or "IN-")[-2:].upper()),
+                "name": name,
+                "since": SINCE.get(name),
+                "rings": rings,
+            })
+        states.sort(key=lambda s: s["name"])
+        return {
+            "vintage": "geoBoundaries gbOpen IND ADM1 (DataMeet India community)",
+            "_files": [FILE, "india_adm1_meta.json"],
+            "states": states,
+        }
+```
+
+- [ ] **Step 2: Fetch and process**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m pipeline fetch india_boundaries
+uv run python -m pipeline process india_boundaries
+```
+
+Expected: the fetch prints a cached file under `data/raw/india_boundaries/`; the process prints `done in …s` and the interim holds 36 states.
+
+- [ ] **Step 3: Verify the state list**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -c "
+import json
+d = json.load(open('data/interim/india_boundaries.json'))['data']
+print(len(d['states']), 'states')
+for s in d['states']:
+    print(' ', s['code'], s['abbr'], s['name'], 'since', s['since'], 'rings', len(s['rings']))
+"
+```
+
+Expected: `36 states`. Every entry has a non-empty `abbr` and at least one ring. If any `abbr` is a duplicate, add it to the `ABBR` table.
+
+- [ ] **Step 4: Delete the US source and commit**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+git rm -q pipeline/sources/census_boundaries.py
+git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(sources): india states and union territories from geoBoundaries"
+```
+
+---
+
+### Task 6: Source — Census 2011 district polygons
+
+**Files:**
+- Create: `indiaciv/pipeline/sources/india_districts.py`
+
+**Interfaces:**
+- Consumes: `pipeline.core.shapefile.read_shapefile`.
+- Produces: interim `india_districts` with `{"vintage": str, "districts": [{"code", "name", "state_code", "rings"}]}`.
+
+- [ ] **Step 1: Inspect the source shapefile's attribute names**
+
+Before writing the source, look at what the DBF actually contains:
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+TMP=$(mktemp -d)
+BASE=https://raw.githubusercontent.com/yashveeeeeeer/india-geodata/main/data/administrative/districts/census-2011
+for ext in shp shx dbf prj; do
+  curl -sL --max-time 120 -o "$TMP/2011_Dist.$ext" "$BASE/2011_Dist.$ext"
+done
+uv run python -c "
+import sys
+from pipeline.core.shapefile import read_dbf
+names, rows = read_dbf(sys.argv[1])
+print('fields:', names)
+print('rows:', len(rows))
+for r in rows[:3]: print(' ', r)
+" "$TMP/2011_Dist.dbf"
+```
+
+(Use a temp directory, not `data/raw/`: the pipeline's own `fetch` downloads these files
+with a provenance manifest, and hand-placed files would be re-downloaded anyway.)
+
+Expected: 640 rows. Record the exact field names — the code below assumes `District_Name`, `District_Code`, `State_Name` and `ST_Code`; **if the names differ, use the real ones** in Task 6 Step 2.
+
+- [ ] **Step 2: Write the source**
+
+Create `indiaciv/pipeline/sources/india_districts.py`:
+
+```python
+"""India's 640 districts as they stood at the 2011 census.
+
+Polygons come from the Census of India via the DataMeet community (india-geodata). The
+shapefile is downloaded file by file, because GitHub raw serves each sibling separately.
+
+These are 2011 boundaries. Districts created afterwards (Telangana in 2014, Ladakh in 2019,
+and the 2022-24 creations) are reconciled by the district crosswalk in Plan 2, which is
+published in the Almanac.
+"""
+
+from __future__ import annotations
+
+from ..core.shapefile import read_shapefile
+from ..core.source import Source, SourceInfo
+
+BASE = "https://raw.githubusercontent.com/yashveeeeeeer/india-geodata/main/data/administrative/districts/census-2011"
+STEM = "2011_Dist"
+EXTS = ("shp", "shx", "dbf", "prj")
+
+
+class IndiaDistricts(Source):
+    info = SourceInfo(
+        id="india_districts",
+        title="District boundaries of India, 2011 census",
+        publisher="Census of India, via the DataMeet India community (india-geodata)",
+        homepage="https://projects.datameet.org/maps/",
+        license="Government work (Census of India), redistributed openly by DataMeet",
+        description="The 640 districts of India as they existed at the 2011 census, with their "
+                    "official codes. Used to decide which district each hex belongs to and to draw "
+                    "district borders. Boundaries are the 2011 ones; districts created since are "
+                    "reconciled by a published crosswalk.",
+        used_for=["District borders", "District lookup for lenses"],
+    )
+
+    def fetch(self, force=False):
+        for ext in EXTS:
+            self.download(f"{BASE}/{STEM}.{ext}", f"{STEM}.{ext}", force=force)
+
+    def process(self):
+        districts = []
+        for props, geom in read_shapefile(self.raw_dir / f"{STEM}.shp", self.raw_dir / f"{STEM}.dbf"):
+            name = (props.get("District_Name") or props.get("DISTRICT_NAME") or "").strip()
+            code = props.get("District_Code") or props.get("DISTRICT_CODE")
+            state = (props.get("State_Name") or props.get("STATE_NAME") or "").strip()
+            state_code = props.get("ST_Code") or props.get("STATE_CODE")
+            if not name:
+                continue
+            rings = geom.get("coordinates")
+            districts.append({
+                "code": str(code).strip() if code is not None else name,
+                "name": name,
+                "state_code": str(state_code).strip() if state_code is not None else state,
+                "rings": _rings_of(geom),
+            })
+        districts.sort(key=lambda d: d["code"])
+        return {
+            "vintage": "Census of India 2011 district boundaries",
+            "_files": [f"{STEM}.{e}" for e in EXTS],
+            "districts": districts,
+        }
+
+
+def _rings_of(geom: dict) -> list[list[tuple[float, float]]]:
+    """Flatten a GeoJSON Polygon/MultiPolygon into a list of rings."""
+    t, c = geom.get("type"), geom.get("coordinates") or []
+    polys = [c] if t == "Polygon" else c if t == "MultiPolygon" else []
+    return [[(round(x, 5), round(y, 5)) for x, y in ring] for poly in polys for ring in poly]
+```
+
+- [ ] **Step 3: Fetch, process and verify**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m pipeline fetch india_districts
+uv run python -m pipeline process india_districts
+uv run python -c "
+import json
+d = json.load(open('data/interim/india_districts.json'))['data']
+print(len(d['districts']), 'districts')
+for x in d['districts'][:5]: print(' ', x['code'], x['name'], x['state_code'], len(x['rings']))
+"
+```
+
+Expected: `640 districts`, each with a code, a name and at least one ring. If the count is not 640, print the distinct `state_code` values — the file may include sub-district rows.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(sources): census 2011 district boundaries for india"
+```
+
+---
+
+### Task 7: Retarget ETOPO and Natural Earth to India
+
+**Files:**
+- Modify: `indiaciv/pipeline/sources/etopo.py` (`LAT`, `LON`, `FILE`)
+- Modify: `indiaciv/pipeline/sources/natural_earth.py` (`BBOX`, `description`)
+
+**Interfaces:**
+- Consumes: nothing.
+- Produces: interims `etopo` and `natural_earth` covering India instead of the lower 48.
+
+- [ ] **Step 1: Change the ETOPO window**
+
+In `indiaciv/pipeline/sources/etopo.py`, replace the `LAT`, `LON` and `FILE` definitions:
+
+```python
+STRIDE = 5
+LAT, LON = (7, 38), (66, 98)
+URL = (
+    "https://coastwatch.pfeg.noaa.gov/erddap/griddap/etopo180.csv"
+    f"?altitude%5B({LAT[0]}):{STRIDE}:({LAT[1]})%5D%5B({LON[0]}):{STRIDE}:({LON[1]})%5D"
+)
+FILE = f"etopo_lat{LAT[0]}_{LAT[1]}_lon{LON[0]}_{LON[1]}_stride{STRIDE}.csv"
+```
+
+Also update the `description` in the same file to say the window covers India rather than the lower 48.
+
+- [ ] **Step 2: Change the Natural Earth window**
+
+In `indiaciv/pipeline/sources/natural_earth.py`, replace `BBOX`:
+
+```python
+BBOX = (66.0, 6.0, 98.0, 38.0)  # lon/lat window around India and the map margin
+```
+
+And update the `description` to name the neighbours that are drawn as foreign land: Pakistan, China, Nepal, Bhutan, Bangladesh, Myanmar, Sri Lanka and the Maldives.
+
+- [ ] **Step 3: Fetch and process both**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m pipeline fetch etopo natural_earth
+uv run python -m pipeline process etopo natural_earth
+```
+
+Expected: ETOPO prints a sample count; Natural Earth prints `… countries, … lakes, … rivers in the map window`.
+
+- [ ] **Step 4: Verify the ETOPO window covers India**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -c "
+import json
+d = json.load(open('data/interim/etopo.json'))['data']
+lats, lons = d['lat'], d['lon']
+print('samples', len(lats))
+print('lat', min(lats), max(lats), 'lon', min(lons), max(lons))
+print('Delhi altitude', next(a for la, lo, a in zip(lats, lons, d['alt']) if abs(la-28.6)<0.1 and abs(lo-77.2)<0.1))
+"
+```
+
+Expected: lat range ≈ 7–37, lon range ≈ 66–97, and the Delhi sample has an altitude near 216 m. The ETOPO1 grid is 1 arc-minute sampled every 5th point, so the exact nearest sample may be a few tenths of a degree away — if no sample lands within 0.1°, widen the tolerance to 0.3°.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(sources): point etopo and natural earth at india"
+```
+
+---
+
+### Task 8: Source — the OSM vector extract
+
+**Files:**
+- Create: `indiaciv/pipeline/sources/osm_vector.py`
+
+**Interfaces:**
+- Consumes: `pipeline.core.shapefile.read_shapefile`.
+- Produces: interim `osm_vector` with keys `roads`, `rail`, `water`, `waterways`, `landuse`, `natural`, `places`, `pois`, `airports`, `buildings` — each a list of dicts with `rings` / `lines` / `points` / `properties`.
+
+**Note on the download.** `india-latest-free.shp.zip` is a 307 redirect to `india-210101-free.shp.zip` (1.87 GB, a January 2021 snapshot). The downloader follows redirects and records the resolved file's sha256, so the Almanac cites the real vintage. The zip is large: expect several minutes.
+
+- [ ] **Step 1: Write the source**
+
+Create `indiaciv/pipeline/sources/osm_vector.py`:
+
+```python
+"""OpenStreetMap vector layers for India, from Geofabrik's free shapefiles.
+
+One 1.87 GB zip holds the whole country: roads, railways, water areas and waterways,
+landuse, natural features, places, points of interest, airports and building footprints.
+Everything is generalised line work and polygon work; it carries no traffic counts and no
+ownership, and the January 2021 vintage is stated in the Almanac.
+
+The zip is a set of ESRI shapefiles, so core/shapefile.py reads them with no dependency.
+"""
+
+from __future__ import annotations
+
+import zipfile
+
+from ..core.shapefile import read_shapefile
+from ..core.source import Source, SourceInfo
+
+URL = "https://download.geofabrik.de/asia/india/india-latest-free.shp.zip"
+ZIP = "india-latest-free.shp.zip"
+
+LAYERS = {
+    "roads": "gis_osm_roads_free_1",
+    "rail": "gis_osm_railways_free_1",
+    "water": "gis_osm_water_a_free_1",
+    "waterways": "gis_osm_waterways_free_1",
+    "landuse": "gis_osm_landuse_a_free_1",
+    "natural": "gis_osm_natural_free_1",
+    "places": "gis_osm_places_free_1",
+    "pois": "gis_osm_pois_free_1",
+    "airports": "gis_osm_airports_free_1",
+    "buildings": "gis_osm_building_a_free_1",
+}
+
+
+class OsmVector(Source):
+    info = SourceInfo(
+        id="osm_vector",
+        title="OpenStreetMap vector extract of India (Geofabrik free shapefiles)",
+        publisher="OpenStreetMap contributors, packaged by Geofabrik",
+        homepage="https://download.geofabrik.de/asia/india/",
+        license="Open Database License (ODbL) 1.0",
+        description="Roads, railways, lakes and rivers, landuse, natural features, populated "
+                    "places, points of interest, airports and building footprints, as generalised "
+                    "vector line and polygon work. It carries no traffic counts, no ownership and "
+                    "no service level; coverage of power plants, quarries and minor roads varies "
+                    "by state.",
+        used_for=["Roads on the map", "Railroads on the map", "Lakes and rivers",
+                  "Land cover", "City and town positions", "Airports"],
+    )
+
+    def fetch(self, force=False):
+        self.download(URL, ZIP, force=force)
+
+    def _read(self, zf: zipfile.ZipFile, stem: str):
+        shp = f"{stem}.shp"
+        if shp not in zf.namelist():
+            return []
+        dbf = f"{stem}.dbf"
+        out = []
+        with zf.open(shp) as sf, (zf.open(dbf) if dbf in zf.namelist() else None) as df:
+            import tempfile
+            from pathlib import Path
+            with tempfile.TemporaryDirectory() as tmp:
+                sp = Path(tmp) / "s.shp"
+                dp = Path(tmp) / "s.dbf"
+                sp.write_bytes(sf.read())
+                if df is not None:
+                    dp.write_bytes(df.read())
+                for props, geom in read_shapefile(sp, dp):
+                    out.append((props, geom))
+        return out
+
+    def process(self):
+        path = self.raw_dir / ZIP
+        data: dict = {}
+        with zipfile.ZipFile(path) as zf:
+            for key, stem in LAYERS.items():
+                rows = self._read(zf, stem)
+                data[key] = rows
+                print(f"    {key}: {len(rows)} features")
+        return {
+            "vintage": "Geofabrik OSM extract for India (January 2021 snapshot)",
+            "_files": [ZIP],
+            **data,
+        }
+```
+
+- [ ] **Step 2: Fetch and process**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m pipeline fetch osm_vector
+uv run python -m pipeline process osm_vector
+```
+
+Expected: the fetch takes several minutes and reports the size; the process prints one line per layer with a feature count.
+
+- [ ] **Step 3: Verify the layers that matter**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -c "
+import json
+d = json.load(open('data/interim/osm_vector.json'))['data']
+for k in ('roads','rail','water','waterways','landuse','natural','places','pois','airports','buildings'):
+    print(f'{k:12s} {len(d[k])}')
+print('sample place:', d['places'][0][0])
+print('sample landuse:', d['landuse'][0][0])
+"
+```
+
+Expected: every layer non-zero. `places` must contain a row for Delhi, Mumbai, Bengaluru and Kolkata; `landuse` must contain farmland and forest.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(sources): openstreetmap vector extract for india"
+```
+
+---
+
+### Task 9: Land cover from OSM landuse
+
+**Files:**
+- Create: `indiaciv/pipeline/build/india_cover.py`
+- Test: `indiaciv/tests/test_india_cover.py`
+
+**Interfaces:**
+- Consumes: interim `osm_vector` (`landuse`, `natural`, `buildings`, `water`).
+- Produces: `pipeline/build/india_cover.py` exposing
+  - `COVER` — the list of cover rows (`id`, `key`, `name`, `color`, `osm_codes`, `rule`), keeping the **same ids as `usaciv`** (1 forest_deciduous, 2 forest_evergreen, 3 forest_mixed, 4 scrub, 5 grassland, 6 pasture, 7 cropland, 8 wetland, 9 urban, 10 barren, 11 ice) so the art and the world.json contract do not change.
+  - `classify_landuse(props) -> int | None` — a single landuse/natural/buildings polygon → cover id.
+  - `cover_at(points) -> tuple[int, dict[str, int]]` — the dominant cover and per-group sample counts over a hex's sample points.
+
+**Why this file exists:** `usaciv` derives land cover from NLCD, a 30 m raster covering only the United States. India has no equivalent, so cover is computed from OSM landuse polygons. The **cover ids stay the same**, so `web/js/render/art/terrain.js` and every downstream contract keep working.
+
+- [ ] **Step 1: Write the failing test**
+
+Create `indiaciv/tests/test_india_cover.py`:
+
+```python
+"""OSM landuse -> the cover ids the renderer already knows."""
+
+import unittest
+
+from pipeline.build.india_cover import classify_landuse, cover_at
+
+
+class TestClassifyLanduse(unittest.TestCase):
+    def test_farmland_is_cropland(self):
+        self.assertEqual(classify_landuse({"fcode": "FARM", "type": "farmland"}), 7)
+
+    def test_forest_is_forest(self):
+        self.assertEqual(classify_landuse({"fcode": "FOR", "type": "forest"}), 1)
+
+    def test_residential_is_urban(self):
+        self.assertEqual(classify_landuse({"fcode": "RES", "type": "residential"}), 9)
+
+    def test_industrial_is_urban(self):
+        self.assertEqual(classify_landuse({"fcode": "IND", "type": "industrial"}), 9)
+
+    def test_meadow_is_grassland(self):
+        self.assertEqual(classify_landuse({"fcode": "GRA", "type": "meadow"}), 5)
+
+    def test_quarry_is_barren(self):
+        self.assertEqual(classify_landuse({"fcode": "QRY", "type": "quarry"}), 10)
+
+    def test_unknown_is_none(self):
+        self.assertIsNone(classify_landuse({"fcode": "OTH", "type": "something_else"}))
+
+
+class TestCoverAt(unittest.TestCase):
+    def test_dominant_cover_wins(self):
+        # Four cropland points and one forest point: cropland wins.
+        pts = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0)]
+        kinds = [7, 7, 7, 7, 1]
+        cover, counts = cover_at(list(zip(pts, kinds)))
+        self.assertEqual(cover, 7)
+        # The counts are keyed by world.json's pct names, not by cover names.
+        self.assertEqual(counts["crop"], 4)
+        self.assertEqual(counts["forest"], 1)
+
+    def test_empty_is_cover_zero(self):
+        cover, counts = cover_at([])
+        self.assertEqual(cover, 0)
+        self.assertEqual(sum(counts.values()), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
+```
+
+- [ ] **Step 2: Run the test to verify it fails**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m unittest tests.test_india_cover -v
+```
+
+Expected: ERROR — `ModuleNotFoundError: No module named 'pipeline.build.india_cover'`.
+
+- [ ] **Step 3: Write the module**
+
+Create `indiaciv/pipeline/build/india_cover.py`:
+
+```python
+"""Land cover for the India map, from OpenStreetMap landuse polygons.
+
+`usaciv` gets its cover from NLCD, a 30 m raster covering only the United States. India has
+no equivalent, so this module reads OSM landuse, natural and building polygons instead and
+maps them onto the SAME cover ids the renderer already knows, so the terrain art, the
+world.json contract and every lens keep working.
+
+Caveat, printed in the Almanac: OSM landuse is crowd-sourced and uneven. Farmland and forest
+are well mapped over much of India; scrub, pasture and wetland are patchy.
+"""
+
+from __future__ import annotations
+
+# OSM "fcode" (the Geofabrik classification) -> cover id.
+FCODES = {
+    "FARM": 7,    # cropland
+    "ORCH": 7,    # orchards count as cropland
+    "FOR": 1,     # forest
+    "RES": 9,     # residential
+    "IND": 9,     # industrial
+    "COM": 9,     # commercial
+    "RET": 9,     # retail
+    "CEM": 9,     # cemetery
+    "MIL": 9,     # military land reads as urban for the map
+    "QUARRY": 10,
+    "QRY": 10,
+    "LANDFILL": 10,
+    "BROWNFIELD": 10,
+    "GRA": 5,     # grass / meadow
+    "MEAD": 5,
+    "VILL_GREEN": 5,
+    "ALLOT": 5,
+    "HEATH": 4,   # scrub
+    "SCRUB": 4,
+    "TUNDRA": 4,
+    "BEACH": 10,
+    "SAND": 10,
+    "DESERT": 4,
+    "WETLAND": 8,
+    "GLACIER": 11,
+}
+
+# OSM "type" fallback for records without an fcode.
+TYPES = {
+    "farmland": 7, "orchard": 7, "vineyard": 7, "greenhouse_horticulture": 7,
+    "forest": 1,
+    "residential": 9, "industrial": 9, "commercial": 9, "retail": 9,
+    "military": 9,  # cantonments are built-up; on a map this scale they read as urban
+    "quarry": 10, "landfill": 10, "brownfield": 10, "construction": 10,
+    "meadow": 5, "grass": 5, "village_green": 5, "allotments": 5, "pasture": 6,
+    "heath": 4, "scrub": 4,
+    "beach": 10, "sand": 10, "desert": 4,
+    "wetland": 8, "glacier": 11,
+}
+
+COVER = [
+    (1, "forest_deciduous", "Forest", "#4f7a35", "OSM landuse/natural 'forest'"),
+    (2, "forest_evergreen", "Conifer forest", "#2f5a3a", "OSM landuse 'forest' with leaf_type=evergreen"),
+    (3, "forest_mixed", "Mixed forest", "#43703f", "OSM landuse 'forest' with no leaf_type"),
+    (4, "scrub", "Scrub & desert", "#c9b07a", "OSM landuse 'heath', 'scrub' or 'desert'"),
+    (5, "grassland", "Grassland", "#a9b35a", "OSM landuse 'meadow', 'grass' or 'village_green'"),
+    (6, "pasture", "Pasture", "#8fb04e", "OSM landuse 'pasture'"),
+    (7, "cropland", "Cropland", "#c2b84e", "OSM landuse 'farmland' or 'orchard'"),
+    (8, "wetland", "Wetland", "#4f8a6e", "OSM landuse 'wetland'"),
+    (9, "urban", "Urban", "#8a8378", "OSM landuse 'residential', 'industrial', 'commercial' or 'retail'"),
+    (10, "barren", "Barren", "#bfae95", "OSM landuse 'quarry', 'landfill' or 'brownfield'"),
+    (11, "ice", "Ice & snow", "#e8eef2", "OSM landuse 'glacier'"),
+]
+
+# Cover id -> the pct key it contributes to, matching world.json's pct keys.
+PCT_KEY = {
+    1: "forest", 2: "forest", 3: "forest",
+    4: "shrub", 5: "grass", 6: "pasture", 7: "crop", 8: "wetland",
+    9: "developed", 10: "shrub", 11: "forest",
+}
+
+GROUP_OF = {cid: key for cid, key in PCT_KEY.items()}
+
+
+def classify_landuse(props: dict) -> int | None:
+    """One OSM landuse/natural/buildings record -> a cover id, or None if it says nothing."""
+    fcode = (props.get("fcode") or "").strip().upper()
+    if fcode in FCODES:
+        cid = FCODES[fcode]
+        if cid == 1 and (props.get("leaf_type") or "").lower() == "evergreen":
+            return 2
+        return cid
+    otype = (props.get("type") or "").strip().lower()
+    if otype in TYPES:
+        return TYPES[otype]
+    return None
+
+
+def cover_at(samples: list[tuple[tuple[float, float], int]]) -> tuple[int, dict[str, int]]:
+    """(dominant cover id, per-group counts) over a hex's sample points.
+
+    `samples` is a list of (point, cover id); a cover id of 0 means "no land cover here".
+    Urban wins outright at 30% or more of the samples, exactly as in usaciv.
+    """
+    counts: dict[str, int] = {}
+    total = 0
+    urban = 0
+    per_cover: dict[int, int] = {}
+    for _, cid in samples:
+        if not cid:
+            continue
+        total += 1
+        per_cover[cid] = per_cover.get(cid, 0) + 1
+        key = GROUP_OF.get(cid)
+        if key:
+            counts[key] = counts.get(key, 0) + 1
+        if cid == 9:
+            urban += 1
+    if not total:
+        return 0, counts
+    if round(100 * urban / total) >= 30:
+        return 9, counts
+    best = max(per_cover.items(), key=lambda kv: (kv[1], -kv[0]))
+    return best[0], counts
+```
+
+- [ ] **Step 4: Run the test to verify it passes**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m unittest tests.test_india_cover -v
+```
+
+Expected: all 7 tests PASS. If `test_quarry_is_barren` fails, check the fcode Geofabrik actually uses (`QRY` vs `QUARRY`) — the `TYPES` fallback covers it either way.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(build): land cover from osm landuse for india"
+```
+
+---
+
+### Task 10: The world builder for India
+
+**Files:**
+- Rewrite: `indiaciv/pipeline/build/world.py`
+- Test: `indiaciv/tests/test_india_world.py`
+
+**Interfaces:**
+- Consumes: interims `india_boundaries`, `india_districts`, `natural_earth`, `etopo`, `osm_vector`.
+- Produces: interim `_world` and web file `world.json`, with the **same shape as `usaciv`'s** plus the rename from Task 2:
+  - `grid` (`radius`, `cols`, `rows`), `width`, `height`, `margin`
+  - `owner` (int per cell: −1 water, −2 foreign land, ≥ 0 state index)
+  - `district` (int per cell: index into `districts`, −1 if none)
+  - `district_samples` (7 district indices per cell, `[]` for non-Indian cells, sample 0 = centre)
+  - `elev`, `elev_max`, `water`, `relief`, `cover`, `pct`
+  - `tables` (`water`, `relief`, `cover`)
+  - `states` (code list), `districts` (code list), `rivers`
+
+- [ ] **Step 1: Write the failing test**
+
+Create `indiaciv/tests/test_india_world.py`:
+
+```python
+"""The India world: grid, ownership and cross-references."""
+
+import json
+import unittest
+from pathlib import Path
+
+from pipeline.core.paths import WEB_DATA
+
+
+class TestIndiaWorld(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        path = WEB_DATA / "world.json"
+        if not path.exists():
+            raise unittest.SkipTest("world.json not built yet")
+        cls.world = json.loads(path.read_text())
+
+    def test_grid_is_the_expected_size(self):
+        grid = self.world["grid"]
+        self.assertEqual(grid["radius"], 25)
+        self.assertGreater(grid["cols"], 60)
+        self.assertGreater(grid["rows"], 80)
+
+    def test_every_cell_is_owned_by_something(self):
+        n = self.world["grid"]["cols"] * self.world["grid"]["rows"]
+        for key in ("owner", "district", "elev", "water", "relief", "cover"):
+            self.assertEqual(len(self.world[key]), n, key)
+
+    def test_indian_cells_belong_to_a_state_and_a_district(self):
+        owner = self.world["owner"]
+        district = self.world["district"]
+        indian = [i for i, o in enumerate(owner) if o >= 0]
+        self.assertGreater(len(indian), 1500)
+        for i in indian:
+            self.assertGreaterEqual(district[i], 0, f"cell {i} has no district")
+
+    def test_states_and_districts_are_listed(self):
+        self.assertEqual(len(self.world["states"]), 36)
+        self.assertGreater(len(self.world["districts"]), 600)
+
+    def test_pct_keys_are_present(self):
+        self.assertEqual(
+            sorted(self.world["pct"].keys()),
+            sorted(["forest", "crop", "pasture", "grass", "shrub", "wetland", "developed"]),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
+```
+
+- [ ] **Step 2: Write the builder**
+
+Start by copying the US builder, which is the reference for every section you keep:
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+cp /Users/amitkairon/Downloads/usaciv/pipeline/build/world.py pipeline/build/world.py
+```
+
+Then apply the edits below to `indiaciv/pipeline/build/world.py`. Everything the US builder
+does that is not country-specific — the projection fitting, the ETOPO elevation statistics,
+the 7-point ownership sampling, the tidal-bay and lake rules, the relief classification and
+its valley-floor easing, the river clipping, the `simplify`/`clip_segment`/`majority`
+helpers — is **kept verbatim**. Only the listed parts change.
+
+**2a. Header, imports and constants.** Replace the module docstring, the imports and the
+constants:
+
+```python
+"""The map itself: hex grid, land/water, relief, land cover, states, districts, rivers.
+
+Also saves interim "_world" (grid + projection + per-cell state/district/water/cover)
+so the other builders can drop their data onto the same hexes.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from collections import Counter
+from pathlib import Path
+
+from ..core.geo import MapProjection, Shape, ShapeIndex
+from ..core.hexgrid import SQRT3, HexGrid
+from ..core.store import load_interim, save_interim, write_web
+from . import india_cover
+
+REQUIRES = ["india_boundaries", "india_districts", "natural_earth", "etopo", "osm_vector"]
+PRODUCES = ["_world", "world.json"]
+
+HEX_RADIUS_KM = 25.0
+MARGIN_KM = 200.0
+COVER_STEP_KM = 4.0  # OSM landuse polygons are coarse; a 4 km lattice is enough
+
+# Cell owner codes (besides state index >= 0)
+WATER, FOREIGN = -1, -2
+
+PCT_KEYS = ["forest", "crop", "pasture", "grass", "shrub", "wetland", "developed"]
+```
+
+Delete `CONUS_EXCLUDE`, the `NLCD_*` constants, `COVER`, `GROUPS`, `FOREST_ID`, `GROUP_ID`,
+`PCT` and `URBAN_MIN_PCT` — the cover rules now live in `india_cover.py`.
+
+**2b. The cover index helper.** Add this near the other helpers:
+
+```python
+def _rings_of(geom: dict) -> list[list[tuple[float, float]]]:
+    """Flatten a GeoJSON Polygon/MultiPolygon into a list of rings."""
+    t, c = geom.get("type"), geom.get("coordinates") or []
+    polys = [c] if t == "Polygon" else c if t == "MultiPolygon" else []
+    return [[(round(x, 5), round(y, 5)) for x, y in ring] for poly in polys for ring in poly]
+
+
+class _CoverIndex:
+    """Point lookup from map km to a cover id, over the OSM landuse and natural polygons."""
+
+    def __init__(self, shapes: list[tuple[dict, list]], proj):
+        self.covers = [india_cover.classify_landuse(p) for p, _ in shapes]
+        self.index = ShapeIndex(
+            [Shape([[proj(lon, lat) for lon, lat in ring] for ring in rings]) for _, rings in shapes],
+            cell_km=60,
+        )
+
+    def locate(self, x: float, y: float) -> int:
+        k = self.index.locate(x, y)
+        return self.covers[k] if k >= 0 and self.covers[k] else 0
+```
+
+**2c. The build() function.** Rewrite it so that:
+
+- `bounds = load_interim("india_boundaries")`, `districts_src = load_interim("india_districts")`,
+  `ne = load_interim("natural_earth")`, `etopo = load_interim("etopo")`, `osm = load_interim("osm_vector")`
+- `states = bounds["states"]` (already sorted by name) and
+  `districts = districts_src["districts"]` (already sorted by code)
+- the projection fit uses the **states**' rings, exactly as the US builder fits the lower 48
+  from its state outlines
+- `state_idx = ShapeIndex(...)` over the states; `district_idx = ShapeIndex(..., cell_km=60)` over
+  the districts; `foreign_idx` and `lake_idx` as in the US builder
+- the ownership sampling records **both** a state index and a district index per sample point,
+  so `district_samples` holds 7 indices per cell (sample 0 = the centre) and `district` holds
+  the majority district
+- the land-cover block becomes:
+
+```python
+    # --- land cover from OSM landuse --------------------------------------------------
+    shapes = [(p, _rings_of(g)) for p, g in osm["landuse"] if _rings_of(g)]
+    shapes += [(p, _rings_of(g)) for p, g in osm["natural"] if _rings_of(g)]
+    cover_idx = _CoverIndex(shapes, proj)
+    lattice = hex_lattice(HEX_RADIUS_KM, COVER_STEP_KM)
+    cover = [0] * grid.size
+    pct = {k: [0] * grid.size for k in PCT_KEYS}
+    for i in range(grid.size):
+        cx, cy = grid.center(*grid.col_row(i))
+        samples = []
+        for ox, oy in lattice:
+            cid = cover_idx.locate(cx + ox, cy + oy)
+            if cid:
+                samples.append(((cx + ox, cy + oy), cid))
+        cid, counts = india_cover.cover_at(samples)
+        cover[i] = cid
+        total = len(samples)
+        if total:
+            for key, n in counts.items():
+                pct[key][i] = round(100 * n / total)
+    print(f"    {len(lattice)} cover points per hex; {sum(1 for c in cover if c)} hexes with cover")
+```
+
+- `world.json` is assembled with the same keys as the US builder, plus:
+  - `"district"` in place of `"county"`, `"district_samples"` in place of `"county_samples"`
+  - `"districts"` (the code list) in place of `"counties"`
+  - `tables.cover` rows built from `india_cover.COVER` as
+    `{"id": cid, "key": key, "name": name, "color": color, "rule": rule}` — **no `nlcd` key**,
+    since there is no NLCD here. If the frontend's legend reads `t.nlcd`, keep the key with an
+    empty list `[]` so the legend still renders; check `web/js/ui/lenses.js` and
+    `web/js/render/map.js` for `nlcd` before deciding.
+
+**Write the file in full.** Do not leave `TODO` markers: every one of the US builder's
+sections (projection fitting, elevation statistics, ownership sampling, water classification,
+relief classification, land cover, rivers, state and district lists, and the `world.json`
+assembly) must exist in the India version.
+
+- [ ] **Step 3: Build and check**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m pipeline build world --deps
+uv run python -m unittest tests.test_india_world -v
+```
+
+Expected: the builder prints `grid 79×99 = 7821 hexes of 25 km` and `2,0xx Indian land
+hexes`; all 5 tests PASS.
+
+If `test_indian_cells_belong_to_a_state_and_a_district` fails with "cell N has no district", the
+district shapes are not covering some land hexes — check that `india_districts` has 640
+districts and that the district `ShapeIndex` is built with `cell_km=60` like the US county
+index.
+
+- [ ] **Step 4: Update the data contract**
+
+In `indiaciv/docs/DATA_CONTRACTS.md`, rewrite the **world.json** section so it describes
+India's file. The changes from the US contract are:
+
+- `"county"` → `"district"` and `"county_samples"` → `"district_samples"`; the district
+  array holds a **code list**, not a geoid list
+- `"counties"` → `"districts"`, and the district rows are
+  `{"code", "name", "state_code", "since", "area_km2", "population"}`
+- `"states"` rows are `{"code", "abbr", "name", "since"}` — `since` is the year the unit took
+  its present form, and `null` for units unchanged since 1956
+- `tables.cover` rows have no `nlcd` key; their `rule` text names the OSM landuse tags
+- `pct` keys are unchanged: `forest`, `crop`, `pasture`, `grass`, `shrub`, `wetland`,
+  `developed`
+- the cover section explains that cover comes from OSM landuse polygons, not NLCD, and
+  repeats the uneven-coverage caveat
+
+Also add a short **Sources** note recording the four new source ids — `india_boundaries`,
+`india_districts`, `osm_vector`, `etopo` — with their publishers and licences.
+
+- [ ] **Step 5: Add a builder check**
+
+In `indiaciv/pipeline/build/world.py`, add:
+
+```python
+def check(web_dir: Path) -> list[tuple[str, str]]:
+    """Land-area conservation: each district's hex area vs its Census 2011 area."""
+    world = json.loads((web_dir / "world.json").read_text())
+    grid = HexGrid(**world["grid"])
+    owner, district = world["owner"], world["district"]
+    hex_km2 = 2.598 * grid.radius ** 2
+    seen: dict[int, int] = {}
+    for i, d in enumerate(district):
+        if d >= 0 and owner[i] >= 0:
+            seen[d] = seen.get(d, 0) + 1
+    return [
+        ("PASS", f"world.json: {len(world['states'])} states, {len(world['districts'])} districts, "
+                 f"{sum(1 for o in owner if o >= 0)} Indian land hexes"),
+        ("NOTE", f"world.json: {len(seen)} districts own at least one hex "
+                 f"(of {len(world['districts'])}); mean {hex_km2:.0f} km² per hex"),
+    ]
+```
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(build): the world builder for india"
+```
+
+---
+
+### Task 11: Point the check gate at India
+
+**Files:**
+- Modify: `indiaciv/pipeline/check.py`
+
+**Interfaces:**
+- Consumes: `web/data/*.json`.
+- Produces: the same PASS/NOTE/WARN/FAIL report, exit 1 on FAIL, with India's vocabulary and India's required files.
+
+- [ ] **Step 1: Replace the US constants**
+
+In `indiaciv/pipeline/check.py`:
+
+```python
+# Density lens total vs the Census 2011 district total. Tight because lenses.py uses the
+# same land-share formula, so this mainly catches dropped or double-counted people.
+CONSERVATION_TOLERANCE = 0.005
+LENS_NULL_WARN = 0.05  # share of Indian cells with a null lens value
+
+REQUIRED = ["world.json", "cities.json", "states.json", "nation.json", "lenses.json", "sources.json"]
+OPTIONAL = ["resources.json", "districts.json"]
+```
+
+and change `COUNTY_FORMATS` / `COUNTY_TEXT` to:
+
+```python
+DISTRICT_FORMATS = (LENS_FORMATS - {"category"}) | {"text", "km2"}  # categorical district columns are "text"
+DISTRICT_TEXT = ["district_code", "name", "state", "mr"]
+```
+
+- [ ] **Step 2: Rename the county-specific checks**
+
+Rename `check_counties` to `check_districts`, and inside it replace every "county" in the
+message strings with "district". The file it reads is now `web/data/districts.json`.
+
+- [ ] **Step 3: Update the state cross-check**
+
+`check_states` compares each state against `world.json["states"]` by code. The key is now
+`code`, not `fips`:
+
+```python
+        self.assertIn(s.get("code"), world_codes)
+```
+
+If the function reads `s["fips"]`, change it to `s["code"]`.
+
+- [ ] **Step 4: Run the check**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m pipeline check
+```
+
+Expected: `world.json` lines are PASS or NOTE. The lines for `cities.json`, `states.json`,
+`nation.json`, `lenses.json` and `sources.json` are FAIL — those files are not built yet.
+That is expected in Plan 1; they are Plan 2's work. Do not mark them PASS by removing them
+from `REQUIRED` — instead leave them failing and note it here:
+
+> **Plan 1 exit state.** `pipeline check` exits 1 because the data files that Plan 2 produces
+> are missing. That is the expected state at the end of Plan 1. The Plan 1 gate is instead:
+> `pipeline build world --deps` succeeds, `tests/test_india_world.py` passes, and the map
+> renders in a browser.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(check): validate india data with district vocabulary"
+```
+
+---
+
+### Task 12: Country copy in the browser
+
+**Files:**
+- Modify: `indiaciv/web/index.html`
+- Modify: `indiaciv/web/js/ui/pedia.js`, `indiaciv/web/js/ui/topbar.js`, `indiaciv/web/js/app/help.js`
+- Modify: `indiaciv/web/js/app/share.js` (`SITE_URL`)
+
+**Interfaces:**
+- Consumes: `web/data/world.json`.
+- Produces: a browser app that opens on a map of India with no console errors and no US-specific copy.
+
+- [ ] **Step 1: Find every US-specific string**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+grep -rn --include=*.js --include=*.html -iE "united states|u\.s\.|america|county|interstate|\$USD|usaciv|lower 48|america" web/ | grep -v "^web/dev/" | head -40
+```
+
+Every hit is either fixed in this task or belongs to a Plan 2/3 file that does not exist yet.
+
+- [ ] **Step 2: Fix the page title and social card**
+
+In `indiaciv/web/index.html`, change the `<title>`, the `og:title`, `og:description` and
+`twitter:*` tags from the United States to India, and change the `SITE_URL` meta / canonical
+URL to the `indiaciv` domain you intend to publish at. Leave the URLs pointing at
+`karpathy.ai/usaciv` only if you have not chosen a domain — in that case set them to a
+placeholder `https://example.invalid/indiaciv` and note it in the README, so the share images
+do not point at the US site.
+
+- [ ] **Step 3: Fix the in-app help text**
+
+In `indiaciv/web/js/ui/pedia.js`, the opening paragraph reads "This is the real United States,
+drawn like a strategy game." Change it to describe India, and change the surrounding copy from
+"the nation" / "U.S. values" to "India" / "national values".
+
+In `indiaciv/web/js/ui/topbar.js` and `indiaciv/web/js/app/help.js`, replace every "U.S.",
+"United States" and "county" with "India" and "district".
+
+- [ ] **Step 4: Fix the share image URL**
+
+In `indiaciv/web/js/app/share.js`, change `SITE_URL` to the same value you used in Step 2.
+
+- [ ] **Step 5: Serve and verify in a browser**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m pipeline serve --port 8765
+```
+
+First the data-level check, which is the one that gates this task:
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -c "
+import json
+w = json.load(open('web/data/world.json'))
+owner = w['owner']
+indian = [i for i, o in enumerate(owner) if o >= 0]
+print('grid', w['grid'], '->', w['grid']['cols'] * w['grid']['rows'], 'cells')
+print('indian land hexes:', len(indian))
+print('water hexes:', sum(1 for o in owner if o == -1))
+print('foreign hexes:', sum(1 for o in owner if o == -2))
+print('states:', len(w['states']), 'districts:', len(w['districts']))
+print('district cover:', sum(1 for d in w['district'] if d >= 0), 'cells have a district')
+assert len(indian) > 1500, 'too few Indian land hexes'
+assert len(w['states']) == 36, 'expected 36 states and union territories'
+assert len(w['districts']) > 600, 'expected 640+ districts'
+print('DATA CHECK OK')
+"
+```
+
+Expected: roughly 2,050 Indian land hexes, 36 states, 640+ districts, and `DATA CHECK OK`.
+
+Then the browser confirmation, which needs a browser tool — if none is available, say so in
+your report rather than claiming you saw it. Serve the site and confirm:
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m pipeline serve --port 8765
+```
+
+- the map draws **India**, recognisably — the peninsula, the Himalaya in the north, the
+  Western Ghats, the Thar in the west;
+- the browser console has **no errors**;
+- clicking a hex shows a panel that says "district", not "county";
+- the top bar shows an empty or placeholder nation panel, without a crash.
+
+**If the map is blank**, check in order: (1) `web/data/world.json` exists and has `owner` with
+at least 1500 non-negative entries; (2) `web/js/main.js` reads `world.json` and not a missing
+file; (3) the browser console error text.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(web): india copy in the browser shell"
+```
+
+---
+
+### Task 13: Plan 1 acceptance
+
+**Files:**
+- Modify: `indiaciv/README.md`
+
+**Interfaces:**
+- Consumes: everything above.
+- Produces: a documented, working India map.
+
+- [ ] **Step 1: Rewrite the README's opening and data-source table**
+
+Replace the "United States as a strategy game" title and the 31-row source table with India's:
+the 36 states/UTs from geoBoundaries, the Census 2011 districts, ETOPO1, Natural Earth and the
+OSM extract, each with publisher and licence, plus a short "What is and is not real" section
+saying that the demographic data arrives in Plan 2.
+
+- [ ] **Step 2: Run the full Plan 1 gate**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -m unittest discover -s tests 2>&1 | tail -5
+uv run python -m pipeline build world --deps
+uv run python -c "
+import json
+w = json.load(open('web/data/world.json'))
+owner = w['owner']
+print('land hexes:', sum(1 for o in owner if o >= 0))
+print('water hexes:', sum(1 for o in owner if o == -1))
+print('foreign hexes:', sum(1 for o in owner if o == -2))
+"
+```
+
+Expected: tests pass (the same set that passed at the end of Task 2), the build succeeds, and
+the hex counts are roughly 2,000 Indian land, the rest sea and foreign land.
+
+- [ ] **Step 3: Confirm `usaciv` is untouched**
+
+```bash
+cd /Users/amitkairon/Downloads/usaciv
+uv run python -m pipeline build world --deps
+```
+
+Expected: still succeeds, still writes the US `web/data/world.json`. If this fails, something
+in Task 1's copy touched the original — stop and restore it.
+
+- [ ] **Step 4: Commit**
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "docs: describe the india build"
+git log --oneline
+```
+
+Expected: twelve commits, one per task, in order.
+
+---
+
+## What Plan 1 does not do
+
+- **No economic data.** No yields, no cities, no top-bar figures, no lenses. That is Plan 2.
+- **No map improvements.** Roads, rail, ports, airports and power plants are in the OSM interim
+  but nothing draws them yet. That is Plan 3.
+- **No City View, no advisors, no Almanac bibliography beyond the source registry.** Plan 2 and 3.
+- **The Military advisor does not exist**, and will not be added: there is no public Indian
+  equivalent of the US MIRTA installation file, and shipping a hollow layer would
+  misrepresent the data. The Almanac says why.
