@@ -301,7 +301,7 @@ function computeStateLabels(w) {
       return pick;
     };
     let pick = bestFit(name);
-    // Names that cannot be set at a readable size fall back to the postal code (capped, so it stays modest).
+    // Names that cannot be set at a readable size fall back to the ISO 3166-2:IN code (capped, so it stays modest).
     if (pick.size < 18 && states[s].abbr) {
       pick = bestFit(states[s].abbr);
       pick.size = Math.min(pick.size, 40);

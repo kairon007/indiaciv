@@ -562,7 +562,7 @@ export function stateLabelAlpha(lbl, Rpx, s) {
   return smoothstep(8, 13, px) * (1 - smoothstep(13, 22, Rpx));
 }
 
-// Cells per state (for sizing postal-code labels of small states). Cached on w.
+// Cells per state (for sizing the two-letter code labels of small states). Cached on w.
 function stateCells(w) {
   if (!w._stateCells) {
     const n = new Int32Array(w.raw.states.length);
@@ -588,7 +588,7 @@ function drawStateLabels(ctx, vp, w, Rpx) {
     let px = Math.min(lbl.size * s, 110);
     const abbr = lbl.text.length <= 3;
     if (abbr) {
-      // Small states (DE, RI, CT, NJ, MD, DC...): a modest postal code that must fit the state on screen.
+      // Small states (Delhi, Puducherry, Goa, Sikkim...): a modest two-letter code that must fit the state on screen.
       const extent = Math.sqrt(cells[lbl.state] || 1) * Rpx * 1.6;
       px = Math.min(px, 15, extent * 0.42);
       if (px < 9) continue;

@@ -21,7 +21,9 @@ This is **Plan 1 of three**. It is the land, the terrain, the borders and the wa
 - **Painted hex terrain.** Relief comes from ETOPO1 (flat, hills, mountains, peaks) and the land cover from ESA
   WorldCover 10 m for 2021. Over the land hexes: cropland 46%, forest 27%, grassland 12%, shrub 5%, built-up 2%,
   wetland 0.4%.
-- **36 states and union territories**, coloured and named on the map. Every land hex belongs to one of them.
+- **36 states and union territories**, coloured and named on the map. Every land hex belongs to one of them, except the
+  three that are smaller than a 25 km hex — Chandigarh, Dadra and Nagar Haveli and Daman and Diu, and Lakshadweep —
+  which own no hex at all and so are neither coloured nor named. Five more own only one to four hexes each.
 - **640 Census-2011 districts**, with their codes and names; hover a hex to read them. Every land hex knows its
   district. 578 districts own at least one hex; the other 62 are smaller than a 25 km hex and are placed by the
   sample points that fall inside them. Thirteen are too small even for that and are assigned to their state by the
@@ -45,11 +47,14 @@ Being plain about this matters more than a feature list, so:
 - **No wonders.** **Plan 3**.
 - **No Military advisor**, and there will not be one: there is no public Indian equivalent of the military
   installation file that advisor was built on, and shipping a hollow layer would misrepresent the data.
-- **The source registry still carries the placeholder sources** inherited from the project this was forked from.
-  **Plan 2** replaces them with India's own; the Almanac lists the whole registry, so you can always see what is
-  registered and what has been downloaded.
-- **The trailer maker's title card still reads the old project's name.** It renders the India map, but
-  `web/dev/trailer/storyboard.js` has to be edited before the trailer is worth showing.
+- **The inherited US source modules are still on disk.** The US federal ones are retired from the registry, so
+  `pipeline fetch` does not download those tables, but the modules stay until **Plan 2** replaces the builders that
+  read them and deletes them. The Natural Earth 1:10m roads and rail (`natural_earth_roads`) is the last one — two
+  files of about 45 MB each, whose filter selects US features only, so it yields no road features in this window and
+  is not in the Almanac.
+- **The Almanac's bibliography is computed, not listed.** `pipeline/build/catalog.py` walks the builders' `REQUIRES`
+  graph back from the files in `web/data/` and cites a source only if it fed a file this build ships. So the Almanac
+  lists exactly the six sources the map is built from, each with its vintage and the sha256 of every file it used.
 
 ## What is and is not real
 
@@ -60,7 +65,9 @@ Being plain about this matters more than a feature list, so:
   incomes, no yields, no lenses. That is Plan 2, and until it lands nothing on the map is a statistic.
 - **Boundaries are the ones published, in the vintage published.** The state layer is the generalised geoBoundaries
   ADM1 layer, whose publisher reports boundary year 2011 while carrying all 36 current units. The district layer is
-  the 2011 census. Districts created since 2011 are reconciled by a published crosswalk rather than redrawn.
+  the 2011 census. Districts created since 2011 are reconciled geometrically, not redrawn: each hex takes the
+  majority district of the sample points inside it, and a district too small for any hex falls back to the state that
+  holds the centre of its outline. The published crosswalk that will reconcile them by name is **Plan 2**'s work.
 - **Positions are schematic.** A hex is 25 km across and shows the place it covers, not a field of view: a district
   name on a hex means "this hex is mostly in that district", and a hex averages 1,624 km².
 - **Missing data stays missing.** It is null, never 0.
@@ -74,7 +81,7 @@ installing.
 uv run python -m pipeline serve        # http://127.0.0.1:8765
 ```
 
-The built data (`web/data/`, about 450 KB) is included, so that is all it takes to run it. `web/` is a self-contained
+The built data (`web/data/`, about 420 KB) is included, so that is all it takes to run it. `web/` is a self-contained
 static site that you can upload to any static host (Netlify, S3, GitHub Pages…).
 
 To make a deploy package:
@@ -141,7 +148,8 @@ The flow is always **source → interim → builder → web/data**:
   `REQUIRES` and `PRODUCES`, run in dependency order and are skipped when they are up to date. A builder may define
   `check(web_dir)` to add its own lines to the data-quality report.
 - **`catalog`** writes `sources.json` from the source registry and the download manifests (URL, sha256, size and
-  date of every file). That is the Almanac's bibliography, so provenance stays accurate automatically.
+  date of every file), citing a source only if it fed a file this build ships. That is the Almanac's bibliography, so
+  provenance stays accurate automatically.
 - **`check`** is the gate: every line is PASS, NOTE, WARN or FAIL, and any FAIL exits 1.
 
 The browser side has a small app API (`web/js/app/api.js`, documented in `docs/DATA_CONTRACTS.md`). The City View,
@@ -184,7 +192,7 @@ uv run python -m unittest discover -s tests           # tests
 ## Data sources
 
 All are public and none needs an API key. The Almanac (open it from the top bar) lists the exact files, URLs,
-checksums and caveats for every registered source.
+checksums and caveats for every source the map is built from.
 
 These are the six the map itself is built from:
 
@@ -215,7 +223,7 @@ The map is drawn to be fun, but what is on it is real, so it is worth knowing wh
   4 km lattice inside each hex. It says what was on the ground in 2021, not what is on it now.
 - **Three states own no hex at all** — Chandigarh, Dadra and Nagar Haveli and Daman and Diu, and Lakshadweep are
   smaller than a 25 km hex. Delhi, Puducherry, Andaman & Nicobar, Goa and Sikkim own one to four. Zooming in is the
-  only way to see them.
+  only way to see those five.
 - **Selections are rules, not opinions.** Every layer states the rule that produced it, inside the data file.
 - **Every lens states its caveat.** The lenses arrive in Plan 2, and the rule applies to them.
 

@@ -10,9 +10,10 @@ Each unit's "abbr" is its ISO 3166-2:IN subdivision code, for all 36 units: "MZ"
 "UK" for Uttarakhand (ISO changed IN-UT to IN-UK on 23 November 2023) and "DH" for Dadra and
 Nagar Haveli and Daman and Diu (ISO replaced IN-DN and IN-DD with IN-DH on 11 November 2020).
 
-Each unit's "code" is the publisher's own shapeISO, which is a different scheme and is not
-ISO 3166-2:IN: it spells Mizoram "IN-MA", Telangana "IN-TG" and Dadra and Nagar Haveli and
-Daman and Diu "IN-DD". Key on "abbr" instead.
+Each unit's "code" is the publisher's own shapeISO. For 33 of the 36 units that string is the ISO
+3166-2:IN code with the "IN-" prefix (IN-PB, IN-KL, IN-UK...); it differs for exactly three: Mizoram
+"IN-MA" (ISO "MZ"), Telangana "IN-TG" (ISO "TS") and Dadra and Nagar Haveli and Daman and Diu "IN-DD"
+(ISO "DH"). Key on "abbr" instead.
 
 process() asserts that the layer still holds every unit the ABBR table knows, so a renamed or
 dropped unit fails the build loudly instead of vanishing from the map.

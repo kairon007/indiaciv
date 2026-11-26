@@ -5,6 +5,12 @@ both sides. All coordinates are **map km**: Albers equal-area, origin top-left, 
 Per-cell arrays have length `grid.cols * grid.rows`, with index `row * cols + col` (pointy-top, odd-r layout, see
 `pipeline/core/hexgrid.py` ⇄ `web/js/hex.js`). `null` always means "no data". Never write `0` as a stand-in for "unknown".
 
+**What this build ships.** `web/data/` holds two files: `world.json` and `sources.json`. Every other section below
+describes a file that **Plan 2 or Plan 3 has not built yet**, and most of those sections are still the contracts
+inherited from `usaciv` — US shapes, US agencies, US codes. Read them as the shape the Indian file has to take, not
+as a description of what `web/data/` holds today. Where a contract is about this build's own data or code, it is
+stated for India.
+
 ## Pipeline conventions
 
 * **Sources** (`pipeline/sources/*.py`) are discovered automatically: any `Source` subclass with `info = SourceInfo(...)`.
@@ -52,7 +58,8 @@ Per-cell arrays have length `grid.cols * grid.rows`, with index `row * cols + co
   "water":  [int],   // 0 land, 1 ocean, 2 coast (next to land or shallower than 200 m), 3 lake
   "relief": [int],   // 0 flat, 1 hills, 2 mountains, 3 peaks (alpine). 0 for water. A hex whose lower 60% of land
                      // samples is flat lowland (spread < 60 m, under 400 m) is eased one class (valley floors)
-  "cover":  [int],   // land-cover id (see tables.cover). 0 = unknown/none (water, foreign land, or land with no OSM polygon)
+  "cover":  [int],   // land-cover id (see tables.cover). 0 = unknown/none (water, foreign land, or land with neither
+                     // an ESA WorldCover class nor an OSM land-use polygon)
   "pct": {           // share of the cell's land-cover samples, 0..100 ints (Indian cells; 0 elsewhere)
     "forest": [int], "crop": [int], "pasture": [int], "grass": [int], "shrub": [int],
     "wetland": [int], "developed": [int]
@@ -70,9 +77,10 @@ Per-cell arrays have length `grid.cols * grid.rows`, with index `row * cols + co
 }
 ```
 
-* **`states`**: `code` is the geoBoundaries shapeISO code (`IN-UP`), `abbr` the short form used by the panels (`UP`),
-  `since` the year the unit took its present form (`null` for the 26 states and older union territories unchanged
-  since the States Reorganisation Act of 1956).
+* **`states`**: `code` is the geoBoundaries shapeISO code (`IN-UP`), `abbr` the unit's **ISO 3166-2:IN subdivision
+  code** (`UP`) — pinned for all 36 units against the ISO 3166 Maintenance Agency's list, last changed 23 November
+  2023, and held in place by `tests/test_india_codes.py` — `since` the year the unit took its present form (`null` for
+  the 26 states and older union territories unchanged since the States Reorganisation Act of 1956).
 * **`districts`**: the Census 2011 district code (`0101`), its name and the Census state code (`01`). `district_code`
   repeats `code` under the key `districts.json` rows use. `since`, `area_km2` and `population` are `null` until the
   population data lands; `null` always means "no data".
@@ -82,16 +90,18 @@ Per-cell arrays have length `grid.cols * grid.rows`, with index `row * cols + co
 
 Cover ids (fixed): 0 none · 1 forest_deciduous · 2 forest_evergreen · 3 forest_mixed · 4 scrub (scrub & desert) ·
 5 grassland · 6 pasture · 7 cropland · 8 wetland · 9 urban · 10 barren · 11 ice.
-Dominant cover per cell = the largest group among its land-cover samples. A cell is **urban** if the OSM developed
-classes (residential, industrial, commercial, military, retail) are ≥ 30% of the samples.
+Dominant cover per cell = the largest group among its land-cover samples. A cell is **urban** if at least 30% of its
+samples are urban — ESA WorldCover class 50 (Built-up), or the OSM developed classes (residential, industrial,
+commercial, military, retail) where WorldCover has no class.
 
-Cover comes from **OpenStreetMap landuse polygons**, not from a raster: the builder samples a 4 km lattice inside each
-hex and takes the OSM polygon under each point. The shares are of the points that landed on a land-use polygon,
-rounded to whole percent, so ice and barren land count in the denominator but in no group. The `tables.cover` rows have
-no `nlcd` key (there is no NLCD here) and their `rule` text names the OSM tags each id is built from. OSM landuse is
-crowd-sourced and uneven: forest is mapped over large parts of the country, while farmland appears as small field
-boundaries, so a hex can read as forest where it is really farmland; scrub, pasture and wetland are patchy. Foreign
-hexes (Pakistan, Nepal, China, ...) carry no cover.
+Cover comes from **ESA WorldCover 10 m for 2021**, a raster: the builder samples its 1 km class grid on a 4 km lattice
+inside each hex. The **OpenStreetMap landuse and natural polygons are the fallback**, for the cells WorldCover leaves
+unmapped. The shares are of the points that landed on a land cover, rounded to whole percent, so ice and barren land
+count in the denominator but in no group. The `tables.cover` rows have no `nlcd` key (there is no NLCD here) and their
+`rule` text names the WorldCover class and the OSM tags each id is built from. OSM landuse is crowd-sourced and
+uneven: forest is mapped over large parts of the country, while farmland appears as small field boundaries, so a hex
+can read as forest where it is really farmland; scrub, pasture and wetland are patchy. Foreign hexes (Pakistan, Nepal,
+China, ...) carry no cover.
 
 ### Sources behind world.json
 
@@ -102,6 +112,7 @@ hexes (Pakistan, Nepal, China, ...) carry no cover.
 | `natural_earth` | `natural_earth` | Natural Earth | Public domain |
 | `etopo` | `etopo` | NOAA National Centers for Environmental Information (via ERDDAP) | Public domain (U.S. Government work) |
 | `osm_vector_landuse`, `osm_vector_natural` | `osm_vector` | OpenStreetMap contributors, packaged by Geofabrik | Open Database License (ODbL) 1.0 |
+| `worldcover` | `worldcover` | European Space Agency (ESA) and the WorldCover consortium | CC BY 4.0 (ESA WorldCover 10m v200, 2021) |
 
 The OSM extract is written one interim per layer (`osm_vector_<layer>`, each holding its `(properties, geometry)`
 tuples under `features`), so a builder reads only the layers it needs.
@@ -311,7 +322,7 @@ additive: oil and gas items each carry their whole play's area, so summing them 
 
 ## districts.json
 
-One row per district on the map (the lower 48 + DC, world.json `districts` order), **column-oriented**:
+One row per district on the map (India's 640 Census-2011 districts, world.json `districts` order), **column-oriented**:
 
 ```jsonc
 {
@@ -351,9 +362,9 @@ a `check(web_dir)` (see Pipeline conventions). Shared rules:
 
 * Top level always has `"version": 1`, `"vintage"` (a human string, or `{part: string}`), and `"sources": [source ids]`
   (sources.json ids, so the Almanac can cite them).
-* `cell` = a world.json cell index (pointy-top odd-r, `row * cols + col`); a site's `cell` is a US land cell (`owner >= 0`)
-  unless stated. `x`, `y` = map km. `district` = 5-digit GEOID from world.json `districts` (or null), `mr` = a cities.json
-  `id` (or null), `state` = postal abbr.
+* `cell` = a world.json cell index (pointy-top odd-r, `row * cols + col`); a site's `cell` is an Indian land cell
+  (`owner >= 0`) unless stated. `x`, `y` = map km. `district` = the Census 2011 district code (four digits) from
+  world.json `districts` (or null), `mr` = a cities.json `id` (or null), `state` = the unit's two-letter code (`abbr`).
 * Money is **US dollars** (not thousands or millions) unless the key says otherwise (`_musd`); shares are 0..1 fractions;
   `null` = unknown, never `0`. A value that is a **lower bound** (suppressed parts left out) says so (`lower_bound: true`
   or a `suppressed` count).
@@ -767,7 +778,7 @@ saved by `download_prefix()` has a `partial` note in the manifest, and its `sha2
 * `render/*`: map drawing and banners. `main.js` owns input, state and wiring. `ui/*` owns DOM panels.
 * The `state` object (owned by `main.js`, read by `render/*`): `cities`, `lens` (a lenses.json lens or null = terrain),
   `band` (`[t0, t1]` in normalised lens units 0..1, or null: cells outside are dimmed, see `applyLens`), `hoverCell`,
-  `selectedCity` (a city object or null), `selectedState` (a state index, abbr, fips or `{index|abbr|fips}`, or null;
+  `selectedCity` (a city object or null), `selectedState` (a state index, abbr, code or `{index|abbr|code}`, or null;
   resolved with `world.js` `stateIndex(w, ref)`), `showResources`.
 * `render/snapshot.js`: `renderToCanvas(target, cam, w, state, nation, opts) → {cam, hits}` draws a full frame off-screen
   (share images, OG cards) without touching the on-screen cache. `target` is a canvas, OffscreenCanvas or 2D context;
@@ -837,8 +848,9 @@ added after load are set from it, and ids whose extension has not loaded yet sta
 hash), e.g. an advisor's "show roads, rail and forts" button; false if no toggle has that id (yet).
 
 **URL.** Core keys: `lens`, `city` (MR id), `state`, `at`, plus extension keys (`advisor`, `layers`, ...).
-* `#state=` accepts a FIPS code (`48`, `6`), a postal code (`TX`, `tx`) or a state name; a link keeps the form it
-  was opened with.
+* `#state=` accepts the ISO 3166-2:IN subdivision code (`MZ`, `mz`), the publisher's own geoBoundaries code (`IN-MA`)
+  or a unit's name (`Mizoram`); a link keeps the form it was opened with. India has no numeric state codes, so
+  `#state=18` resolves to nothing.
 * `at=x,y,z`: `x`, `y` = the map-km point at the centre of the screen (rounded), and `z` = **log2(camera scale ÷
   home-fit scale)**, the zoom relative to the "whole country fits" view: `0` = home framing, `1` = twice as close,
   negative = zoomed out past it. It is relative so a link frames the same area on any screen size; it is *not* the

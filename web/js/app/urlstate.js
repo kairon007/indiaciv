@@ -1,4 +1,6 @@
-// Shareable URL state:  #lens=income&city=35620&state=06&at=x,y,zoom
+// Shareable URL state:  #state=MZ&at=1234.5,678.9,1.25
+//   state = the unit's ISO 3166-2:IN code ("MZ"), the publisher's geoBoundaries code ("IN-MA") or its name
+//     ("Mizoram"); `lens` and `city` are Plan 2 keys, and nothing writes them in this build yet.
 //   at = map-km centre (rounded) and zoom as log2(scale / home-fit scale), so a link frames the same area on any screen.
 // Lens or selection changes push a history entry (so Back undoes them); camera moves replace the current one.
 
