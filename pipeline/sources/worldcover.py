@@ -15,8 +15,8 @@ roughly 45% cropland. WorldCover says so.
 needs one class per ~1 km cell, so the source downsamples once, at process time,
 into a 3000 x 3200 byte grid (9.6 MB raw) that any builder can sample in
 milliseconds. The interim is 1.7 MB: a real 11-class grid compresses about
-seven-fold, not the thirty a uniform one would. The 7.5 GB stays in
-data/raw/worldcover/ and is never read again.
+seven-fold, where a uniform one would compress a thousand-fold. The 7.5 GB stays
+in data/raw/worldcover/ and is never read again.
 
 **The window.** lon 68-98, lat 6-38, with room for the border states. The grid is
 north-up: row 0 is the northernmost row (lat 38), column 0 the westernmost (lon 68),
@@ -33,14 +33,15 @@ lon 78-81 -- not the band index.
 read it. This run kept a local copy because a download was already in flight; the
 ``/vsicurl/`` route is the one any new raster source should take.
 
-``rasterio`` and ``numpy`` are imported inside :meth:`Worldcover.process`, not at the
-top of the module: the builder reads the grid through ``core.store``'s codec, and the
-one dependency this project has must not be dragged into the build.
+``rasterio`` and ``numpy`` are imported inside :func:`add_tile`, not at the top of the
+module: the builder reads the grid through ``core.store``'s codec, and the one
+dependency this project has must not be dragged into the build.
 """
 
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 from ..core import fetch
 from ..core.source import Source, SourceInfo
@@ -157,12 +158,54 @@ def place_tile(grid: bytearray, tile: bytes, row0: int, col0: int, width: int) -
     the grid's row0; the rows follow downwards. Writing them the other way round
     would put the country upside down, so this is where the row order is decided
     -- and it is a plain function so a test can pin it.
+
+    A chunk that is not exactly `width` cells long raises: assigning a shorter or
+    longer slice to a bytearray would RESIZE it, silently corrupting the grid.
     """
     if width <= 0:  # a window with no columns writes nothing
         return
     for r, start in enumerate(range(0, len(tile), width)):
+        chunk = tile[start:start + width]
+        if len(chunk) != width:
+            raise ValueError(f"place_tile: row {r} has {len(chunk)} cells, expected {width}")
         at = (row0 + r) * COLS + col0
-        grid[at:at + width] = tile[start:start + width]
+        if at + width > len(grid):
+            raise ValueError(f"place_tile: row {r} would run past the end of the grid")
+        grid[at:at + width] = chunk
+
+
+def add_tile(grid: bytearray, path: Path, lat: int, lon: int) -> None:
+    """Reproject one downloaded tile into the grid, at its window's origin.
+
+    This is the whole per-tile path -- open the tile, reproject it into the
+    window of the grid, write it there -- so that a test can run it on a
+    synthetic tile and see where the country ends up. The transforms, the window
+    and the row order are all in here, which is the point: a test that runs this
+    observes all of them at once.
+    """
+    import numpy as np
+    import rasterio
+    from rasterio.transform import Affine
+    from rasterio.warp import Resampling, reproject
+
+    row0, row1, col0, col1 = window(lat, lon)
+    with rasterio.open(path) as src:
+        # GDAL reads the tile itself and downsamples it into the window of
+        # the global grid, so the 10 m raster is never held in memory here.
+        dst = np.zeros((row1 - row0, col1 - col0), dtype=np.uint8)
+        reproject(
+            source=rasterio.band(src, 1),
+            destination=dst,
+            src_transform=src.transform,
+            src_crs=src.crs,
+            src_nodata=src.nodata,
+            dst_transform=Affine(*dst_transform(col0, row0)),
+            dst_crs=src.crs,
+            dst_nodata=0,
+            resampling=Resampling.nearest,
+            init_dest_nodata=True,
+        )
+    place_tile(grid, dst.tobytes(), row0, col0, col1 - col0)
 
 
 class Worldcover(Source):
@@ -227,13 +270,6 @@ class Worldcover(Source):
             print(f"    ! {len(failed)} tiles did not download: {', '.join(failed)}", flush=True)
 
     def process(self):
-        # The one dependency, imported here so that the builders -- which read the
-        # grid through core.store's codec -- never pull it in.
-        import numpy as np
-        import rasterio
-        from rasterio.transform import Affine
-        from rasterio.warp import Resampling, reproject
-
         grid = bytearray(COLS * ROWS)
         used: list[str] = []
         for lat, lon in tile_bands():
@@ -250,31 +286,13 @@ class Worldcover(Source):
                         f"then process again -- a grid with a hole would map it as no cover."
                     )
                 continue
-            row0, row1, col0, col1 = window(lat, lon)
-            with rasterio.open(path) as src:
-                # GDAL reads the tile itself and downsamples it into the window of
-                # the global grid, so the 10 m raster is never held in memory here.
-                dst = np.zeros((row1 - row0, col1 - col0), dtype=np.uint8)
-                reproject(
-                    source=rasterio.band(src, 1),
-                    destination=dst,
-                    src_transform=src.transform,
-                    src_crs=src.crs,
-                    src_nodata=src.nodata,
-                    dst_transform=Affine(*dst_transform(col0, row0)),
-                    dst_crs=src.crs,
-                    dst_nodata=0,
-                    resampling=Resampling.nearest,
-                    init_dest_nodata=True,
-                )
-            place_tile(grid, dst.tobytes(), row0, col0, col1 - col0)
+            add_tile(grid, path, lat, lon)
             used.append(name)
         print(f"    {len(used)} tiles -> {COLS} x {ROWS} cells of {STEP}°")
-        counts = np.bincount(np.frombuffer(grid, dtype=np.uint8), minlength=101)
         for code, name in CLASSES.items():
-            n = int(counts[code])
+            n = grid.count(code)
             print(f"      {code:>4} {name:<20} {n:>9,}  {100 * n / len(grid):5.1f}%")
-        n = int(counts[0])
+        n = grid.count(0)
         print(f"       0 {'(unmapped)':<20} {n:>9,}  {100 * n / len(grid):5.1f}%")
         return {
             "bbox": [LON0, LAT0, LON1, LAT1],

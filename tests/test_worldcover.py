@@ -1,7 +1,9 @@
 """ESA WorldCover: the tile window, the grid geometry and the class mapping."""
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from pipeline.build.india_cover import WORLDCOVER_CLASS
 from pipeline.build.world import _WorldCoverIndex
@@ -18,12 +20,20 @@ from pipeline.sources.worldcover import (
     STEP,
     TILE,
     UNPUBLISHED_TILES,
+    add_tile,
     cell_index,
     dst_transform,
     place_tile,
     tile_bands,
     window,
 )
+
+try:  # the project's one dependency; the module still imports without it
+    import numpy as np
+    import rasterio
+    from rasterio.transform import Affine
+except ImportError:  # pragma: no cover
+    np = rasterio = Affine = None
 
 
 class TestTiles(unittest.TestCase):
@@ -244,14 +254,29 @@ class TestTilePlacement(unittest.TestCase):
         self.assertEqual(grid[12 * COLS + 5], 44)
         self.assertEqual(grid[12 * COLS + 6], 45)
 
+    def test_a_short_row_raises(self):
+        # Assigning a shorter slice to a bytearray would RESIZE it, silently
+        # corrupting the grid, so a length mismatch has to be loud.
+        grid = bytearray(100)
+        with self.assertRaises(ValueError):
+            place_tile(grid, bytes([40, 41, 42]), row0=0, col0=0, width=2)
+        self.assertEqual(len(grid), 100)
+
+    def test_a_row_that_runs_past_the_grid_raises(self):
+        grid = bytearray(100)
+        with self.assertRaises(ValueError):
+            place_tile(grid, bytes([40, 41]), row0=0, col0=99, width=2)
+        self.assertEqual(len(grid), 100)
+
 
 class TestShippedGrid(unittest.TestCase):
     """The grid the producer actually wrote, when the interim is there.
 
-    This is the end-to-end half of the row-order contract: it reads the shipped
-    bytes, so a flip anywhere in the production path -- in the transform, in the
-    tile placement, or in the slice that carries them -- shows up here and not
-    only in a helper's unit test.
+    This reads a PRE-BUILT artifact, so it proves the shipped interim's integrity
+    -- that the file in data/interim is the north-up grid -- and nothing about the
+    code that wrote it. It skips when the interim is not built. The code path
+    itself is observed by TestRealProducerPath below, which runs the producer on
+    a synthetic tile.
     """
 
     @classmethod
@@ -279,6 +304,67 @@ class TestShippedGrid(unittest.TestCase):
     def test_the_bottom_of_the_grid_is_the_sea(self):
         # Rows 3000-3200 are lat 8-6: the Indian Ocean, unmapped or water.
         self.assertGreater(self.share(80, 3000, 3200) + self.share(0, 3000, 3200), 0.5)
+
+
+class TestRealProducerPath(unittest.TestCase):
+    """The producer's real path, run on a synthetic tile.
+
+    The unit tests above pin the helpers' own contracts. This one runs the code
+    the producer runs -- open a tile, reproject it into the grid's window, write
+    it there -- and looks at where the classes land, so it observes the
+    transform, the window's origin, the row order and the call site at once. It
+    needs no downloaded tile: the synthetic one is a 3° GeoTIFF whose northern
+    half is cropland and whose southern half is trees.
+    """
+
+    LAT, LON = 24, 72  # the tile covers lat 24-27, lon 72-75
+
+    def _tile(self, directory: Path) -> Path:
+        """A 3° GeoTIFF: cropland in the north, trees in the south."""
+        path = directory / "synthetic_N24E072.tif"
+        data = np.full((300, 300), 10, dtype=np.uint8)
+        data[:150, :] = 40  # the northern half is cropland
+        transform = Affine(0.01, 0.0, 72.0, 0.0, -0.01, 27.0)
+        with rasterio.open(path, "w", driver="GTiff", height=300, width=300, count=1,
+                           dtype="uint8", crs="EPSG:4326", transform=transform, nodata=0) as dst:
+            dst.write(data, 1)
+        return path
+
+    def test_the_northern_half_lands_in_the_northern_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._tile(Path(tmp))
+            grid = bytearray(COLS * ROWS)
+            add_tile(grid, path, self.LAT, self.LON)
+        row0, row1, col0, col1 = window(self.LAT, self.LON)
+        self.assertEqual((row0, row1, col0, col1), (1100, 1400, 400, 700))
+        mid = (row0 + row1) // 2
+        # the tile's northern half is cropland and it is in the northern rows
+        self.assertEqual(grid[row0 * COLS + col0], 40)
+        self.assertEqual(grid[(mid - 1) * COLS + col0], 40)
+        # the tile's southern half is trees and it is in the southern rows
+        self.assertEqual(grid[mid * COLS + col0], 10)
+        self.assertEqual(grid[(row1 - 1) * COLS + col0], 10)
+        # and nothing was written outside the tile's window
+        self.assertEqual(grid[(row0 - 1) * COLS + col0], 0)
+        self.assertEqual(grid[row1 * COLS + col0], 0)
+        self.assertEqual(grid[row0 * COLS + (col0 - 1)], 0)
+        self.assertEqual(grid[row0 * COLS + col1], 0)
+
+    def test_the_tile_lands_in_its_own_window(self):
+        # The same run, checked cell by cell over the whole window: the north is
+        # cropland down to the middle and trees below it, and the rest of the grid
+        # is untouched.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._tile(Path(tmp))
+            grid = bytearray(COLS * ROWS)
+            add_tile(grid, path, self.LAT, self.LON)
+        row0, row1, col0, col1 = window(self.LAT, self.LON)
+        mid = (row0 + row1) // 2
+        for r in range(row0, row1):
+            for c in range(col0, col1):
+                self.assertEqual(grid[r * COLS + c], 40 if r < mid else 10)
+        outside = bytearray(grid[:row0 * COLS]) + bytearray(grid[row1 * COLS:])
+        self.assertEqual(set(outside), {0})
 
 
 class TestWorldcoverClass(unittest.TestCase):
