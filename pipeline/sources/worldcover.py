@@ -39,10 +39,11 @@ dependency this project has must not be dragged into the build.
 
 from __future__ import annotations
 
-import base64
-import zlib
+import math
 
+from ..core import fetch
 from ..core.source import Source, SourceInfo
+from ..core.store import decode_grid, encode_grid
 from ._resource_util import download_checked
 
 BASE_URL = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/"
@@ -127,18 +128,24 @@ def window(lat: int, lon: int) -> tuple[int, int, int, int]:
 
 
 def cell_index(lon: float, lat: float) -> tuple[int, int]:
-    """The (row, col) of the cell containing (lon, lat). Row 0 is the north edge."""
-    return int((LAT1 - lat) / STEP), int((lon - LON0) / STEP)
+    """The (row, col) of the cell containing (lon, lat). Row 0 is the north edge.
+
+    math.floor, not int(): int() truncates towards zero, so a point just west of
+    the window would land in column 0 instead of falling outside the grid.
+    """
+    return math.floor((LAT1 - lat) / STEP), math.floor((lon - LON0) / STEP)
 
 
-def encode_grid(grid: bytes) -> str:
-    """The grid as one base64 string of zlib-compressed bytes, row 0 first."""
-    return base64.b64encode(zlib.compress(grid, 9)).decode("ascii")
+def dst_transform(col0: int, row0: int) -> tuple[float, float, float, float, float, float]:
+    """The affine of the grid's window at (col0, row0), as (a, b, c, d, e, f).
 
-
-def decode_grid(text: str) -> bytes:
-    """The grid back: one class code per byte, row 0 first, COLS * ROWS bytes."""
-    return zlib.decompress(base64.b64decode(text))
+    The grid is north-up: the y step is negative, so the rows run from the
+    northern edge (row 0, latitude LAT1) downwards, and the window's upper-left
+    corner sits at (LON0 + col0*step, LAT1 - row0*step). This is the transform
+    the tiles are reprojected into, so a flip of its sign would put the whole
+    country upside down.
+    """
+    return (STEP, 0.0, LON0 + col0 * STEP, 0.0, -STEP, LAT1 - row0 * STEP)
 
 
 class Worldcover(Source):
@@ -162,7 +169,7 @@ class Worldcover(Source):
         tiles = tile_bands()
         print(f"    {len(tiles)} tiles to try (~7.5 GB at ~4 MB/s -- this takes about 30 minutes)",
               flush=True)
-        got, skipped, total = 0, [], 0
+        got, skipped, failed, total = 0, [], [], 0
         for i, (lat, lon) in enumerate(tiles, 1):
             name = TILE.format(lat=lat, lon=lon)
             if self.offline and name in UNPUBLISHED_TILES:
@@ -172,16 +179,28 @@ class Worldcover(Source):
                 self, BASE_URL + name, name, force=force, magic=TIFF_MAGIC, binary=True, skip_errors=True
             )
             if path is None:
-                skipped.append(name)
-                print(f"    ({i}/{len(tiles)}) {name}: not published (open sea) -- skipped", flush=True)
+                # download_checked() returns None both for a tile ESA does not publish
+                # (a 404) and for a transfer that failed, so ask the bucket which it
+                # was: the two are counted separately, because one is expected and the
+                # other is a hole in the data.
+                published = False if self.offline else fetch.url_exists(BASE_URL + name)
+                if published:
+                    failed.append(name)
+                    print(f"    ({i}/{len(tiles)}) {name}: download FAILED (published but not "
+                          f"fetched) -- re-run the fetch", flush=True)
+                else:
+                    skipped.append(name)
+                    print(f"    ({i}/{len(tiles)}) {name}: not published (open sea) -- skipped", flush=True)
                 continue
             size = path.stat().st_size
             total += size
             got += 1
             print(f"    ({i}/{len(tiles)}) {name}: {size / 1e6:.0f} MB ({total / 1e9:.2f} GB so far)",
                   flush=True)
-        print(f"    {got} tiles downloaded ({total / 1e9:.2f} GB), {len(skipped)} not published (open sea)",
-              flush=True)
+        print(f"    {got} tiles downloaded ({total / 1e9:.2f} GB), "
+              f"{len(skipped)} not published (open sea), {len(failed)} failed", flush=True)
+        if failed:
+            print(f"    ! {len(failed)} tiles did not download: {', '.join(failed)}", flush=True)
 
     def process(self):
         # The one dependency, imported here so that the builders -- which read the
@@ -192,15 +211,20 @@ class Worldcover(Source):
         from rasterio.warp import Resampling, reproject
 
         grid = np.zeros((ROWS, COLS), dtype=np.uint8)
-        transform = Affine(STEP, 0.0, LON0, 0.0, -STEP, LAT1)
         used: list[str] = []
-        missing: list[str] = []
         for lat, lon in tile_bands():
             name = TILE.format(lat=lat, lon=lon)
             path = self.raw_dir / name
             if not path.exists():
                 if name not in UNPUBLISHED_TILES:
-                    missing.append(name)
+                    # "null never means 0": a tile that was never fetched leaves a hole
+                    # the grid would report as "no cover", and the OSM fallback would
+                    # fill it with an unrelated class. Refuse to build the interim.
+                    raise RuntimeError(
+                        f"a published tile is missing from {self.raw_dir}: {name}. Run "
+                        f"'uv run python -m pipeline fetch worldcover' until it is there, "
+                        f"then process again -- a grid with a hole would map it as no cover."
+                    )
                 continue
             row0, row1, col0, col1 = window(lat, lon)
             with rasterio.open(path) as src:
@@ -213,7 +237,7 @@ class Worldcover(Source):
                     src_transform=src.transform,
                     src_crs=src.crs,
                     src_nodata=src.nodata,
-                    dst_transform=transform * Affine.translation(col0, row0),
+                    dst_transform=Affine(*dst_transform(col0, row0)),
                     dst_crs=src.crs,
                     dst_nodata=0,
                     resampling=Resampling.nearest,
@@ -221,8 +245,6 @@ class Worldcover(Source):
                 )
             grid[row0:row1, col0:col1] = dst
             used.append(name)
-        if missing:
-            print(f"    ! {len(missing)} published tiles are missing: {', '.join(missing)}")
         print(f"    {len(used)} tiles -> {COLS} x {ROWS} cells of {STEP}°")
         counts = np.bincount(grid.ravel(), minlength=101)
         for code, name in CLASSES.items():

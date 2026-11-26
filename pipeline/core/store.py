@@ -2,17 +2,34 @@
 
 All writes are atomic (temp file + os.replace), so an interrupted run never
 leaves a truncated JSON file for the next step or the browser to choke on.
+
+The **class grid** — one byte per cell — is the one payload that is not JSON: it
+travels as a single base64 string of zlib-compressed bytes, so a 9.6-million-cell
+grid is one field instead of 9.6 million. ``encode_grid``/``decode_grid`` are the
+only place that byte order is written down.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import os
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .paths import INTERIM, WEB_DATA
+
+
+def encode_grid(grid: bytes) -> str:
+    """A class grid as one base64 string of zlib-compressed bytes, row 0 first."""
+    return base64.b64encode(zlib.compress(grid, 9)).decode("ascii")
+
+
+def decode_grid(text: str) -> bytes:
+    """The grid back: one class code per byte, row 0 first."""
+    return zlib.decompress(base64.b64decode(text))
 
 
 def atomic_write_text(path: Path, text: str) -> None:

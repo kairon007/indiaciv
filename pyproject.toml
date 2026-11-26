@@ -5,7 +5,7 @@ description = "A Civilization-style visualizer of the real India"
 requires-python = ">=3.11"
 dependencies = [
     "rasterio>=1.4.4",
-]  # standard library only, on purpose
+]  # rasterio is the project's one dependency, on purpose: it reads the ESA WorldCover tiles
 
 [tool.uv]
 package = false

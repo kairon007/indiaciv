@@ -13,8 +13,7 @@ from pathlib import Path
 
 from ..core.geo import MapProjection, Shape, ShapeIndex
 from ..core.hexgrid import SQRT3, HexGrid
-from ..core.store import load_interim, save_interim, write_web
-from ..sources.worldcover import decode_grid
+from ..core.store import decode_grid, load_interim, save_interim, write_web
 from . import india_cover
 
 REQUIRES = ["india_boundaries", "india_districts", "natural_earth", "etopo",
@@ -275,8 +274,10 @@ class _WorldCoverIndex:
 
     def locate(self, x: float, y: float) -> int:
         lon, lat = self.proj.inverse(x, y)
-        col = int((lon - self.lon0) / self.step)
-        row = int((self.lat1 - lat) / self.step)
+        # math.floor, not int(): int() truncates towards zero, so a point just west
+        # of the window would read the westernmost column instead of falling out.
+        col = math.floor((lon - self.lon0) / self.step)
+        row = math.floor((self.lat1 - lat) / self.step)
         if not (0 <= row < self.rows and 0 <= col < self.cols):
             return 0
         return india_cover.WORLDCOVER_CLASS.get(self.raw[row * self.cols + col]) or 0

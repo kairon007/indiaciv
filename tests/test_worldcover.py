@@ -4,6 +4,7 @@ import unittest
 
 from pipeline.build.india_cover import WORLDCOVER_CLASS
 from pipeline.build.world import _WorldCoverIndex
+from pipeline.core.store import decode_grid, encode_grid
 from pipeline.sources.worldcover import (
     CLASSES,
     COLS,
@@ -16,8 +17,7 @@ from pipeline.sources.worldcover import (
     TILE,
     UNPUBLISHED_TILES,
     cell_index,
-    decode_grid,
-    encode_grid,
+    dst_transform,
     tile_bands,
     window,
 )
@@ -131,8 +131,77 @@ class TestGrid(unittest.TestCase):
         self.assertEqual(bytes(back), bytes(grid))
 
     def test_the_encoded_grid_is_small(self):
+        # A uniform grid compresses to a few kB. The real 11-class grid is about
+        # 1.7 MB, so this bound is about the encoding, not about the real payload.
         grid = bytes([40]) * (COLS * ROWS)
         self.assertLess(len(encode_grid(grid)), 400_000)
+
+
+class TestProducerRowOrder(unittest.TestCase):
+    """The producer's own row order: row 0 is the northernmost row.
+
+    The consumer (world.py) reads the grid with its own arithmetic, so both sides
+    have to agree that row 0 is the north. These tests pin the producer's half:
+    the transform it reprojects into and the rows it writes a tile into. A flip
+    there would leave a plausible-looking class mix and an upside-down map.
+    """
+
+    def test_the_destination_transform_maps_the_window_corner(self):
+        # The window's upper-left corner is at (LON0 + col0*step, LAT1 - row0*step),
+        # and the y step is negative: the rows run north to south.
+        for col0, row0 in ((0, 0), (1000, 1400), (2800, 200)):
+            a, b, c, d, e, f = dst_transform(col0, row0)
+            self.assertAlmostEqual(c, LON0 + col0 * STEP)
+            self.assertAlmostEqual(f, LAT1 - row0 * STEP)
+            self.assertAlmostEqual(a, STEP)
+            self.assertAlmostEqual(e, -STEP)
+            self.assertEqual((b, d), (0.0, 0.0))
+
+    def test_the_first_row_is_the_northernmost(self):
+        # A synthetic grid with a marker in its first and last row, decoded back.
+        grid = bytearray(COLS * ROWS)
+        grid[0] = 40
+        grid[(ROWS - 1) * COLS] = 10
+        raw = decode_grid(encode_grid(bytes(grid)))
+        self.assertEqual(raw[0], 40)
+        self.assertEqual(raw[(ROWS - 1) * COLS], 10)
+        # The producer's transform puts row 0 at the top of the window: its y step
+        # is negative, so the latitude falls as the row index grows.
+        a, b, c, d, e, f = dst_transform(0, 0)
+        north = f + 0.5 * e  # the centre of row 0
+        south = f + (ROWS - 0.5) * e  # the centre of the last row
+        self.assertAlmostEqual(north, LAT1 - 0.5 * STEP)
+        self.assertAlmostEqual(south, LAT0 + 0.5 * STEP)
+        self.assertGreater(north, south)
+
+    def test_a_tile_is_written_with_its_northern_edge_first(self):
+        # The rows of a tile's window run from its northern edge (lat+3) down to
+        # its southern edge (lat), cut to the window's own edges where the tile
+        # hangs over them. A swapped row0/row1 would put the mountains at the
+        # bottom of the country.
+        for lat, lon in tile_bands():
+            row0, row1, col0, col1 = window(lat, lon)
+            a, b, c, d, e, f = dst_transform(col0, row0)
+            top = LAT1 - row0 * STEP  # the latitude of the window's top edge
+            bottom = LAT1 - row1 * STEP  # ... and of its bottom edge
+            self.assertAlmostEqual(top, min(lat + 3, LAT1), places=6)
+            self.assertAlmostEqual(bottom, max(lat, LAT0), places=6)
+            self.assertLess(row0, row1)
+            self.assertGreater(top, bottom)
+
+    def test_the_northernmost_tile_starts_at_row_zero(self):
+        # The top band of the window (lat 36-39) is cut down to the rows that lie
+        # inside it, and it is the first row of the grid.
+        row0, row1, col0, col1 = window(36, 78)
+        self.assertEqual((row0, row1), (0, 200))
+        a, b, c, d, e, f = dst_transform(col0, row0)
+        self.assertAlmostEqual(f, LAT1)
+
+    def test_a_cell_outside_the_window_has_no_cell(self):
+        # math.floor, not int(): a point just west of the window is outside it,
+        # not in the westernmost column.
+        self.assertEqual(cell_index(LON0 - 0.001, LAT1), (0, -1))
+        self.assertEqual(cell_index(LON0, LAT1 + 0.001), (-1, 0))
 
 
 class TestWorldcoverClass(unittest.TestCase):
