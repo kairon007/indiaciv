@@ -16,6 +16,7 @@
 - **`usaciv` at `/Users/amitkairon/Downloads/usaciv` is never modified.** It stays a working, independently runnable US build. `indiaciv` lives at `/Users/amitkairon/Downloads/indiaciv`.
 - **`null` never means `0`.** Missing data stays missing, everywhere, in every file.
 - **Hex geometry is mirrored in two places.** `pipeline/core/hexgrid.py` and `web/js/hex.js` must stay in lockstep. Any change to one requires the same change to the other in the same task.
+- **The projection is mirrored in two places as well.** `pipeline/core/geo.py`'s `Albers` constants and `web/js/render/art/terrain.js`'s `ALBERS` must agree — the terrain art uses them to compute each hex's lon/lat, and `world.json` does **not** carry the projection, so the JavaScript copy is the live one for the shipped map. `tests/test_india_geometry.py` guards the pair.
 - **Every figure carries a vintage string** naming the publisher and year it came from.
 - **Every source registers a `SourceInfo`** with `id`, `title`, `publisher`, `homepage`, `license`, `description` and `used_for`. The Almanac is generated from these; a source without one is invisible to the user.
 - **Downloads go through `Source.download()`** so the provenance manifest (URL, sha256, size, date) is recorded. Never use `urllib` directly in a source.
@@ -599,7 +600,52 @@ uv run python -m unittest tests.test_india_geometry -v
 
 Expected: all 4 tests PASS.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 5: Mirror the projection into the browser**
+
+`web/js/render/art/terrain.js` computes each hex's lon/lat with its own copy of the Albers
+constants, under a comment saying *"keep in sync"* with `pipeline/core/geo.py`. Change it to
+India's:
+
+```javascript
+const RE = 6371.0088, p1 = 12.47 * RAD, p2 = 35.16 * RAD, p0 = 23.5 * RAD;
+...
+return { RE, n, c, rho0: (RE * Math.sqrt(c - 2 * n * Math.sin(p0))) / n, lon0: 80 };
+```
+
+`SHIPPED_PROJ` on the next lines holds the **US** grid's fitted projection
+(`min_x: -2350.109…, max_y: 1559.222…, grid: [25, 117, 90]`). `world.json` does **not** carry
+a `projection` key — the shipped map reaches this code through that fallback, so the US numbers
+are live. India's fitted numbers are not known until the world builder runs (Task 10), so set
+`SHIPPED_PROJ` to `null` for now and guard the use site:
+
+```javascript
+const SHIPPED_PROJ = null;
+...
+const p = raw.projection
+  || (sp && raw.margin === sp.margin && g.R === sp.grid[0] && g.cols === sp.grid[1] && g.rows === sp.grid[2] ? sp : null);
+```
+
+With no known projection, `geo()` returns null and the geography-dependent art is skipped —
+which is correct, because drawing it against the US grid would be wrong. Task 10 fills in
+India's fitted projection once the world builder has produced it.
+
+Add a guard so the two copies cannot drift again. Add this method to
+`tests/test_india_geometry.py`:
+
+```python
+    def test_the_browser_mirror_matches_the_pipeline(self):
+        # terrain.js keeps its own copy of the Albers constants; they must agree.
+        import re
+        from pathlib import Path
+        js = Path(__file__).resolve().parents[1] / "web" / "js" / "render" / "art" / "terrain.js"
+        text = js.read_text(encoding="utf-8")
+        m = re.search(r"p1 = ([\d.]+) \* RAD, p2 = ([\d.]+) \* RAD, p0 = ([\d.]+) \* RAD", text)
+        self.assertIsNotNone(m, "terrain.js no longer parses the way the guard expects")
+        self.assertEqual([float(v) for v in m.groups()], [12.47, 35.16, 23.5])
+        self.assertIn("lon0: 80", text)
+```
+
+- [ ] **Step 6: Commit**
 
 ```bash
 git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(geo): project the map with an India Albers"
@@ -1950,7 +1996,38 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
     ]
 ```
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 6: Fill in India's shipped projection in the browser**
+
+The world builder has now computed India's fitted projection and grid. `web/data/world.json`
+does **not** carry a `projection` key, so `web/js/render/art/terrain.js` reaches the
+geography-dependent art through its `SHIPPED_PROJ` fallback — which Task 3 set to `null`. Fill
+it in with the numbers this build produced:
+
+```bash
+cd /Users/amitkairon/Downloads/indiaciv
+uv run python -c "
+import json
+w = json.load(open('web/data/world.json'))
+print('grid:', w['grid'])
+print('width', w['width'], 'height', w['height'], 'margin', w['margin'])
+"
+```
+
+Then set `SHIPPED_PROJ` in `web/js/render/art/terrain.js` to the matching
+`{ min_x, max_y, margin, grid: [radius, cols, rows] }`, and un-guard the use site so the
+fallback is used again:
+
+```javascript
+const SHIPPED_PROJ = { min_x: <min_x>, max_y: <max_y>, margin: <margin>, grid: [<radius>, <cols>, <rows>] };
+...
+const p = raw.projection
+  || (sp && raw.margin === sp.margin && g.R === sp.grid[0] && g.cols === sp.grid[1] && g.rows === sp.grid[2] ? sp : null);
+```
+
+(The `sp &&` guard is harmless once the object is back; leave it, so a null fallback cannot
+throw.)
+
+- [ ] **Step 7: Commit**
 
 ```bash
 git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q -m "feat(build): the world builder for india"
