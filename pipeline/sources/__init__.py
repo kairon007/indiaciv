@@ -8,7 +8,9 @@ India build are retired. Their modules stay on disk — the still-US builders
 (cities.py, lenses.py, yields.py, infrastructure.py) read their interims until
 Plan 2 replaces those builders with Indian ones — but the registry does not carry
 them, so `pipeline fetch` does not download the American tables and the Almanac
-does not cite them. Plan 2 deletes the modules and the ids below.
+does not cite them. Plan 2 deletes the modules and the ids below. The Natural
+Earth 1:10m roads source is among them: Plan 3 takes the roads and the rail from
+the OSM extract, and the US release of them yields nothing in this window.
 """
 
 from __future__ import annotations
@@ -35,6 +37,11 @@ RETIRED = frozenset({
     # Transportation (FHWA, FAA), Army Corps of Engineers, NOAA, American Religious
     # Conversation Survey
     "faf5", "faa_airports", "usace_ports", "noaa_billions", "usrc_2020",
+    # Natural Earth 1:10m roads and rail: the US release of it, whose filter selects
+    # sov_a3 == USA, so it yields no road features in the India window and nothing
+    # reads its interim. Plan 3 brings the roads and the rail from the OSM extract
+    # instead, so this source has no role left in this build.
+    "natural_earth_roads",
 })
 
 
