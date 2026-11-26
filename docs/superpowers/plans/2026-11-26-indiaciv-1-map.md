@@ -1386,11 +1386,21 @@ git add pipeline/sources/etopo.py pipeline/sources/natural_earth.py && git -c us
 
 **Interfaces:**
 - Consumes: `pipeline.core.shapefile.read_shapefile`.
-- Produces: interim `osm_vector` with keys `roads`, `rail`, `water`, `waterways`, `landuse`,
-  `natural`, `places`, `pois`, `transport` — each a list of **(properties, geometry) tuples**,
+- Produces: **one interim per layer** — `osm_vector_roads`, `osm_vector_rail`, `osm_vector_water`,
+  `osm_vector_waterways`, `osm_vector_landuse`, `osm_vector_natural`, `osm_vector_places`,
+  `osm_vector_pois`, `osm_vector_transport` — each a list of **(properties, geometry) tuples**,
   the geometry in the GeoJSON-shaped form `core/shapefile.py` produces. There is no
   `airports` key (airports and airfields are `transport` entries with `fclass` `airport` or
   `airfield`) and no `buildings` key (see `SKIP_LAYERS` below).
+
+  **Why one interim per layer.** The layers together are ~1.5 M features and a 1.06 GB file;
+  a builder that needs only the cover layers must not parse all of it. Splitting keeps each
+  interim to the layer that needs it, and the whole OSM set stays on disk once, in
+  `data/raw/osm_vector/`.
+
+  The source therefore writes the per-layer interims **itself**, with `save_interim`, and
+  returns only a small index for the CLI to write as `osm_vector.json`:
+  `{"layers": [...], "counts": {...}, "skipped": ["buildings"], "note": "..."}`.
 
 **Note on the download.** `india-latest-free.shp.zip` is a 307 redirect to `india-210101-free.shp.zip` (1.87 GB, a January 2021 snapshot). The downloader follows redirects and records the resolved file's sha256, so the Almanac cites the real vintage. The zip is large: expect several minutes.
 
@@ -1466,7 +1476,7 @@ LAYERS = {
     "places": "gis_osm_places_free_1",
     "pois": "gis_osm_pois_free_1",
     "transport": "gis_osm_transport_free_1",
-    "buildings": "gis_osm_building_a_free_1",
+    "buildings": "gis_osm_buildings_a_free_1",
 }
 
 
@@ -1921,7 +1931,8 @@ from ..core.hexgrid import SQRT3, HexGrid
 from ..core.store import load_interim, save_interim, write_web
 from . import india_cover
 
-REQUIRES = ["india_boundaries", "india_districts", "natural_earth", "etopo", "osm_vector"]
+REQUIRES = ["india_boundaries", "india_districts", "natural_earth", "etopo",
+            "osm_vector_landuse", "osm_vector_natural"]
 PRODUCES = ["_world", "world.json"]
 
 HEX_RADIUS_KM = 25.0
