@@ -82,8 +82,12 @@ class IndiaDistricts(Source):
             if not rings:
                 print(f"    ! skipping {name}: the feature has no geometry rings")
                 continue
+            censuscode = round(float(props.get("censuscode") or 0))
+            if not 1 <= censuscode <= DISTRICT_COUNT:
+                raise RuntimeError(f"{name}: invalid national census code {props.get('censuscode')!r}")
             districts.append({
                 "code": f"{state_code:02d}{district_code:02d}",
+                "censuscode": f"{censuscode:03d}",
                 "name": name,
                 "state_code": f"{state_code:02d}",
                 "rings": rings,

@@ -35,9 +35,13 @@ from pipeline.sources import ALL_SOURCES, BY_ID, RETIRED, SOURCES
 # the coastline and the neighbours, the relief, the OSM land cover and the land cover
 # raster. Pinned so that a source leaving the build is a deliberate change.
 INDIA_SOURCES = {
+    "census_pca",
+    "census_pca_sub",
+    "district_changes",
     "etopo",
     "india_boundaries",
     "india_districts",
+    "lgd_subdistricts",
     "natural_earth",
     "osm_vector",
     "worldcover",
@@ -46,9 +50,13 @@ INDIA_SOURCES = {
 # The publisher of each of them. NOAA NCEI is here because ETOPO1 is the global
 # relief model, not a dataset of the United States.
 INDIA_PUBLISHERS = {
+    "census_pca": "Census of India, Office of the Registrar General & Census Commissioner",
+    "census_pca_sub": "Census of India, Office of the Registrar General & Census Commissioner",
+    "district_changes": "DataMeet India community",
     "etopo": "NOAA National Centers for Environmental Information (via ERDDAP)",
     "india_boundaries": "geoBoundaries (geoLab, William & Mary), sourced from the DataMeet India community",
     "india_districts": "Census of India, via the DataMeet India community (india-geodata)",
+    "lgd_subdistricts": "Ministry of Panchayati Raj, Local Government Directory, via the DataMeet India community",
     "natural_earth": "Natural Earth",
     "osm_vector": "OpenStreetMap contributors, packaged by Geofabrik",
     "worldcover": "European Space Agency (ESA) and the WorldCover consortium",
@@ -207,7 +215,7 @@ class BibliographyTest(unittest.TestCase):
     def test_the_bibliography_is_the_sources_behind_the_shipped_files(self):
         self.assertEqual({s["id"] for s in bibliography()}, cited_source_ids())
 
-    def test_the_six_sources_that_built_the_map_are_cited(self):
+    def test_the_sources_that_built_the_map_are_cited(self):
         # A superset, not an equality: Plan 2 ships cities.json and adds India's
         # census to the bibliography, and this test must not break when it does.
         missing = INDIA_SOURCES - cited_source_ids()

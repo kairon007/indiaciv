@@ -82,16 +82,18 @@ class StateLandTest(unittest.TestCase):
         self.assertIsNone(states.land_shares(world, 5))
 
 
-class CountyFieldsTest(unittest.TestCase):
-    def test_fields_cover_requested_metrics(self):
+class DistrictFieldsTest(unittest.TestCase):
+    def test_fields_cover_the_india_contract(self):
         keys = [f["key"] for f in districts.fields()]
-        for k in ("district_code", "name", "state", "population", "land_km2", "density", "bachelors", "median_age", "poverty",
-                  "broadband", "commute", "foreign_born", "homeownership", "uninsured", "income", "home_value",
-                  "forest", "crop", "pasture", "developed", "mr"):
+        for k in ("district_code", "name", "state", "state_code", "area_km2", "land_km2", "population",
+                  "population_2011", "density", "since", "crosswalk", "mr"):
             self.assertIn(k, keys)
         self.assertEqual(len(keys), len(set(keys)))
-        # Only the land shares and the map-hex column are about hexes; lens descriptions are reworded for a district.
-        self.assertTrue(all("hex" not in f["description"].lower() or f["key"] in districts.LAND or f["key"] == "cell" for f in districts.fields()))
+        # The US-era county metrics are gone: an Indian district carries the Census
+        # 2011 figures of today's geography, not the American Community Survey.
+        for gone in ("bachelors", "median_age", "poverty", "broadband", "commute", "foreign_born",
+                     "homeownership", "uninsured", "income", "home_value"):
+            self.assertNotIn(gone, keys)
 
 
 if __name__ == "__main__":

@@ -17,11 +17,13 @@ class BuilderSkipTest(unittest.TestCase):
         self.skipped = cli.plan_skips(BUILDERS)
 
     def test_the_india_builders_run(self):
-        for name in ("world", "catalog"):
+        # districts is one of them: Plan 2 gave it India's census and the Local
+        # Government Directory, so it no longer waits on the retired US sources.
+        for name in ("world", "catalog", "districts"):
             self.assertNotIn(name, self.skipped, f"{name} must not be skipped")
 
     def test_the_us_builders_are_skipped(self):
-        for name in ("cities", "citizens", "city_sectors", "disasters", "districts", "infrastructure",
+        for name in ("cities", "citizens", "city_sectors", "disasters", "infrastructure",
                      "lenses", "military", "resources", "states", "trade", "wonders"):
             self.assertIn(name, self.skipped, f"{name} should be skipped: its sources are retired")
             self.assertTrue(self.skipped[name], f"{name} is skipped without saying why")
