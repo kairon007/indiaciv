@@ -1562,7 +1562,7 @@ git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q
 **Interfaces:**
 - Consumes: interim `osm_vector` (`landuse`, `natural`, `buildings`, `water`).
 - Produces: `pipeline/build/india_cover.py` exposing
-  - `COVER` — the list of cover rows (`id`, `key`, `name`, `color`, `osm_codes`, `rule`), keeping the **same ids as `usaciv`** (1 forest_deciduous, 2 forest_evergreen, 3 forest_mixed, 4 scrub, 5 grassland, 6 pasture, 7 cropland, 8 wetland, 9 urban, 10 barren, 11 ice) so the art and the world.json contract do not change.
+  - `COVER` — the list of cover rows (`id`, `key`, `name`, `color`, `rule`), keeping the **same ids as `usaciv`** (1 forest_deciduous, 2 forest_evergreen, 3 forest_mixed, 4 scrub, 5 grassland, 6 pasture, 7 cropland, 8 wetland, 9 urban, 10 barren, 11 ice) so the art and the world.json contract do not change.
   - `classify_landuse(props) -> int | None` — a single landuse/natural/buildings polygon → cover id.
   - `cover_at(points) -> tuple[int, dict[str, int]]` — the dominant cover and per-group sample counts over a hex's sample points.
 
@@ -1755,7 +1755,7 @@ cd /Users/amitkairon/Downloads/indiaciv
 uv run python -m unittest tests.test_india_cover -v
 ```
 
-Expected: all 7 tests PASS. If `test_quarry_is_barren` fails, check the fcode Geofabrik actually uses (`QRY` vs `QUARRY`) — the `TYPES` fallback covers it either way.
+Expected: all 14 tests PASS. If `test_quarry_is_barren` fails, check the fcode Geofabrik actually uses (`QRY` vs `QUARRY`) — the `TYPES` fallback covers it either way.
 
 - [ ] **Step 5: Commit**
 
