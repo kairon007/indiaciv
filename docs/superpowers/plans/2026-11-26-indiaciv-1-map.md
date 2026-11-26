@@ -151,7 +151,8 @@ git add -A && git -c user.name="mavis" -c user.email="mavis@localhost" commit -q
 **Files:**
 - Create: `indiaciv/scripts/rename_vocabulary.py`
 - Modify: every file under `indiaciv/pipeline/`, `indiaciv/web/js/`, `indiaciv/tests/`, `indiaciv/docs/DATA_CONTRACTS.md` that mentions the renamed terms
-- Rename: `indiaciv/pipeline/build/counties.py` → `indiaciv/pipeline/build/districts_map.py`; `indiaciv/pipeline/build/districts.py` → `indiaciv/pipeline/build/city_sectors.py`; `indiaciv/pipeline/sources/cbsa_delineation.py` → `indiaciv/pipeline/sources/mr_delineation.py`
+- Rename: `indiaciv/pipeline/build/counties.py` → `indiaciv/pipeline/build/districts.py`; `indiaciv/pipeline/build/districts.py` → `indiaciv/pipeline/build/city_sectors.py`; `indiaciv/web/js/ext/cityView/districts.js` → `indiaciv/web/js/ext/cityView/city_sectors.js`; `indiaciv/tests/test_districts.py` → `indiaciv/tests/test_city_sectors.py`; `indiaciv/tests/test_county_lenses.py` → `indiaciv/tests/test_district_lenses.py`
+- Not renamed: `indiaciv/pipeline/sources/cbsa_delineation.py`. It is a **US-only** source (the OMB metropolitan-area delineation files) with no Indian equivalent; its source id is referenced in 15 places across 9 files, so renaming it alone would break those references. Plan 2 **deletes** it along with the other US sources rather than renaming it.
 
 **Interfaces:**
 - Consumes: nothing (pure rename).
@@ -188,7 +189,10 @@ for marker in ("pyproject.toml", "pipeline", "web", "tests"):
             f"(missing {marker!r}). This script must live at <project>/scripts/rename_vocabulary.py."
         )
 
-SKIP_DIRS = {".git", ".venv", "__pycache__", "node_modules", "scripts"}
+SKIP_DIRS = {".git", ".venv", "__pycache__", "node_modules", "scripts", ".superpowers"}
+# The plan and spec describe the rename, so the mechanical rules would corrupt them
+# (Task 11 would read "city_sectors.json" where it means the map's "districts.json").
+SKIP_PATHS = {("docs", "superpowers")}
 ROOT_SKIP = {"data"}          # the raw/interim caches, at the top level only
 WRITE_SKIP = {"web/data"}     # generated output: files are renamed, never edited
 TEXT_SUFFIXES = {".py", ".js", ".md", ".html", ".css", ".json", ".txt"}
@@ -240,6 +244,8 @@ def file_targets() -> list[Path]:
         if parts[0] in ROOT_SKIP:
             continue
         if any(part in SKIP_DIRS for part in parts):
+            continue
+        if parts[:2] in SKIP_PATHS:
             continue
         if path.suffix.lower() not in TEXT_SUFFIXES:
             continue
