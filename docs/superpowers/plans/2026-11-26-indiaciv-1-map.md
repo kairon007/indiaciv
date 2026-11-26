@@ -1399,6 +1399,38 @@ Everything is generalised line work and polygon work; it carries no traffic coun
 ownership, and the January 2021 vintage is stated in the Almanac.
 
 The zip is a set of ESRI shapefiles, so core/shapefile.py reads them with no dependency.
+
+The attribute schema, verified against the downloaded file on 2026-11-26:
+
+| Layer | Rows | Columns |
+|---|---|---|
+| `landuse` | 354,958 | `osm_id`, `code`, `fclass`, `name` |
+| `natural` | 40,000 | `osm_id`, `code`, `fclass`, `name` |
+| `places` | 215,521 | `osm_id`, `code`, `fclass`, `population`, `name` |
+| `pois` | 249,099 | `osm_id`, `code`, `fclass`, `name` |
+| `transport` | 31,976 | `osm_id`, `code`, `fclass`, `name` |
+
+**`fclass` is the OSM value** (`forest`, `farmland`, `residential`, `city`, `airport`, …) and
+**`code` is a numeric Geofabrik code** (`7203`, `5621`, …). There is no `fcode` and no `type`
+column — classify on `fclass`.
+
+The values that matter, counted from the file:
+
+- **landuse** — residential 187,138 · farmland 51,478 · forest 42,701 · park 20,945 ·
+  industrial 12,718 · scrub 8,611 · commercial 6,055 · grass 5,262 · recreation_ground 4,496 ·
+  quarry 3,920 · orchard 3,538 · farmyard 2,481 · military 1,327 · retail 1,275
+- **natural** — tree 30,267 · peak 4,384 · spring 272 · cave_entrance 221 · cliff 109 ·
+  beach 62 · volcano 2 · glacier 2
+- **places** — village 113,756 · hamlet 89,057 · locality 4,988 · town 3,843 · suburb 3,018 ·
+  city 442 · county 291 · farm 62 · island 55 · region 8 · national_capital 1
+- **transport** — bus_stop 19,009 · railway_station 7,935 · bus_station 1,819 ·
+  railway_halt 1,118 · taxi 797 · helipad 683 · ferry_terminal 507 · **airport 43** ·
+  tram_stop 37 · **airfield 28**
+- **pois** — hospital 54,091 · restaurant 27,403 · bank 17,810 · … · school 9,608 ·
+  **college 7,232** · …
+
+Note that `places` carries a `population` column, and that OSM's own `place=county` (291 rows)
+is a *place*, not the map's district — do not confuse the two.
 """
 
 from __future__ import annotations
@@ -1411,6 +1443,11 @@ from ..core.source import Source, SourceInfo
 URL = "https://download.geofabrik.de/asia/india/india-latest-free.shp.zip"
 ZIP = "india-latest-free.shp.zip"
 
+# The layers this extract actually carries. Verified against
+# data/raw/osm_vector/india-latest-free.shp.zip on 2026-11-26:
+#   roads, rail, water, waterways, landuse, natural, places, pois, transport, buildings.
+# There is NO gis_osm_airports_free_1 layer in Geofabrik's free set — the airports and
+# airfields live in the transport layer (fclass "airport" and "airfield").
 LAYERS = {
     "roads": "gis_osm_roads_free_1",
     "rail": "gis_osm_railways_free_1",
@@ -1420,7 +1457,7 @@ LAYERS = {
     "natural": "gis_osm_natural_free_1",
     "places": "gis_osm_places_free_1",
     "pois": "gis_osm_pois_free_1",
-    "airports": "gis_osm_airports_free_1",
+    "transport": "gis_osm_transport_free_1",
     "buildings": "gis_osm_building_a_free_1",
 }
 
@@ -1541,25 +1578,40 @@ from pipeline.build.india_cover import classify_landuse, cover_at
 
 class TestClassifyLanduse(unittest.TestCase):
     def test_farmland_is_cropland(self):
-        self.assertEqual(classify_landuse({"fcode": "FARM", "type": "farmland"}), 7)
+        self.assertEqual(classify_landuse({"fclass": "farmland"}), 7)
+
+    def test_orchard_is_cropland(self):
+        self.assertEqual(classify_landuse({"fclass": "orchard"}), 7)
 
     def test_forest_is_forest(self):
-        self.assertEqual(classify_landuse({"fcode": "FOR", "type": "forest"}), 1)
+        self.assertEqual(classify_landuse({"fclass": "forest"}), 3)
+
+    def test_natural_tree_is_forest(self):
+        self.assertEqual(classify_landuse({"fclass": "tree"}), 3)
 
     def test_residential_is_urban(self):
-        self.assertEqual(classify_landuse({"fcode": "RES", "type": "residential"}), 9)
+        self.assertEqual(classify_landuse({"fclass": "residential"}), 9)
 
     def test_industrial_is_urban(self):
-        self.assertEqual(classify_landuse({"fcode": "IND", "type": "industrial"}), 9)
+        self.assertEqual(classify_landuse({"fclass": "industrial"}), 9)
 
     def test_meadow_is_grassland(self):
-        self.assertEqual(classify_landuse({"fcode": "GRA", "type": "meadow"}), 5)
+        self.assertEqual(classify_landuse({"fclass": "meadow"}), 5)
+
+    def test_scrub_is_scrub(self):
+        self.assertEqual(classify_landuse({"fclass": "scrub"}), 4)
 
     def test_quarry_is_barren(self):
-        self.assertEqual(classify_landuse({"fcode": "QRY", "type": "quarry"}), 10)
+        self.assertEqual(classify_landuse({"fclass": "quarry"}), 10)
+
+    def test_glacier_is_ice(self):
+        self.assertEqual(classify_landuse({"fclass": "glacier"}), 11)
 
     def test_unknown_is_none(self):
-        self.assertIsNone(classify_landuse({"fcode": "OTH", "type": "something_else"}))
+        self.assertIsNone(classify_landuse({"fclass": "something_else"}))
+
+    def test_missing_fclass_is_none(self):
+        self.assertIsNone(classify_landuse({}))
 
 
 class TestCoverAt(unittest.TestCase):
@@ -1610,52 +1662,31 @@ are well mapped over much of India; scrub, pasture and wetland are patchy.
 
 from __future__ import annotations
 
-# OSM "fcode" (the Geofabrik classification) -> cover id.
-FCODES = {
-    "FARM": 7,    # cropland
-    "ORCH": 7,    # orchards count as cropland
-    "FOR": 1,     # forest
-    "RES": 9,     # residential
-    "IND": 9,     # industrial
-    "COM": 9,     # commercial
-    "RET": 9,     # retail
-    "CEM": 9,     # cemetery
-    "MIL": 9,     # military land reads as urban for the map
-    "QUARRY": 10,
-    "QRY": 10,
-    "LANDFILL": 10,
-    "BROWNFIELD": 10,
-    "GRA": 5,     # grass / meadow
-    "MEAD": 5,
-    "VILL_GREEN": 5,
-    "ALLOT": 5,
-    "HEATH": 4,   # scrub
-    "SCRUB": 4,
-    "TUNDRA": 4,
-    "BEACH": 10,
-    "SAND": 10,
-    "DESERT": 4,
-    "WETLAND": 8,
-    "GLACIER": 11,
-}
-
-# OSM "type" fallback for records without an fcode.
-TYPES = {
-    "farmland": 7, "orchard": 7, "vineyard": 7, "greenhouse_horticulture": 7,
-    "forest": 1,
-    "residential": 9, "industrial": 9, "commercial": 9, "retail": 9,
-    "military": 9,  # cantonments are built-up; on a map this scale they read as urban
+# Geofabrik's shapefiles carry `fclass` — the OSM VALUE — and `code`, a numeric Geofabrik
+# code. There is no `fcode` and no `type` column: classify on `fclass`.
+#
+# The values below are the ones actually present in the downloaded extract, counted on
+# 2026-11-26. Anything not listed here classifies as None (unknown), never as a guess.
+FCLASS = {
+    # landuse
+    "farmland": 7, "orchard": 7, "farmyard": 7, "vineyard": 7, "greenhouse_horticulture": 7,
+    "forest": 3,
+    "residential": 9, "industrial": 9, "commercial": 9, "retail": 9, "military": 9,
     "quarry": 10, "landfill": 10, "brownfield": 10, "construction": 10,
-    "meadow": 5, "grass": 5, "village_green": 5, "allotments": 5, "pasture": 6,
-    "heath": 4, "scrub": 4,
-    "beach": 10, "sand": 10, "desert": 4,
-    "wetland": 8, "glacier": 11,
+    "grass": 5, "meadow": 5, "park": 5, "recreation_ground": 5, "village_green": 5,
+    "allotments": 5, "pasture": 6,
+    "scrub": 4, "heath": 4, "tundra": 4, "desert": 4,
+    # natural
+    "tree": 3, "wood": 3,
+    "beach": 10, "sand": 10, "bare_rock": 10,
+    "wetland": 8, "marsh": 8,
+    "glacier": 11,
 }
 
 COVER = [
-    (1, "forest_deciduous", "Forest", "#4f7a35", "OSM landuse/natural 'forest'"),
-    (2, "forest_evergreen", "Conifer forest", "#2f5a3a", "OSM landuse 'forest' with leaf_type=evergreen"),
-    (3, "forest_mixed", "Mixed forest", "#43703f", "OSM landuse 'forest' with no leaf_type"),
+    (1, "forest_deciduous", "Deciduous forest", "#4f7a35", "not produced in Stage 1: OSM landuse carries no species split"),
+    (2, "forest_evergreen", "Conifer forest", "#2f5a3a", "not produced in Stage 1: OSM landuse carries no species split"),
+    (3, "forest_mixed", "Forest", "#43703f", "OSM landuse 'forest' and natural 'tree'/'wood'"),
     (4, "scrub", "Scrub & desert", "#c9b07a", "OSM landuse 'heath', 'scrub' or 'desert'"),
     (5, "grassland", "Grassland", "#a9b35a", "OSM landuse 'meadow', 'grass' or 'village_green'"),
     (6, "pasture", "Pasture", "#8fb04e", "OSM landuse 'pasture'"),
@@ -1677,17 +1708,12 @@ GROUP_OF = {cid: key for cid, key in PCT_KEY.items()}
 
 
 def classify_landuse(props: dict) -> int | None:
-    """One OSM landuse/natural/buildings record -> a cover id, or None if it says nothing."""
-    fcode = (props.get("fcode") or "").strip().upper()
-    if fcode in FCODES:
-        cid = FCODES[fcode]
-        if cid == 1 and (props.get("leaf_type") or "").lower() == "evergreen":
-            return 2
-        return cid
-    otype = (props.get("type") or "").strip().lower()
-    if otype in TYPES:
-        return TYPES[otype]
-    return None
+    """One OSM landuse/natural record -> a cover id, or None if it says nothing.
+
+    Keyed on `fclass`, the OSM value, which is what Geofabrik's shapefiles carry.
+    """
+    fclass = (props.get("fclass") or "").strip().lower()
+    return FCLASS.get(fclass)
 
 
 def cover_at(samples: list[tuple[tuple[float, float], int]]) -> tuple[int, dict[str, int]]:
