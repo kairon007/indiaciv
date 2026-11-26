@@ -117,8 +117,8 @@ class OLDCCSpending(Source):
             else:
                 states[name] = rec
         districts: dict[str, list] = {}
-        for r in xlsx_records(path, "District", DISTRICTS):
-            st, cn, v = r.get("State", "").strip(), r.get("District", "").strip(), num(r.get(f"Spending FY{fy}"))
+        for r in xlsx_records(path, "County", DISTRICTS):
+            st, cn, v = r.get("State", "").strip(), r.get("County", "").strip(), num(r.get(f"Spending FY{fy}"))
             if st and cn:
                 districts.setdefault(st, []).append({"district": cn, "contracts": v})
         vendors: dict[str, list] = {}

@@ -156,11 +156,11 @@ export function mount(ctx) {
   drawU();
 
   el.insertAdjacentHTML("beforeend", sourcesHtml(data, ["acs_1yr", "acs_5yr"], [
-    `Metro and state figures are ${esc(data.vintage)}; district figures are ${esc(data.countyVintage)} (five years pooled) and run lower in fast-rising markets.`,
+    `Metro and state figures are ${esc(data.vintage)}; district figures are ${esc(data.districtVintage)} (five years pooled) and run lower in fast-rising markets.`,
     "Home values are owners' own estimates of what their home would sell for (ACS), not sale prices.",
     "Rent ÷ income compares two medians from different households; it is a rough guide, not the share of renters who are cost-burdened.",
     "Poverty uses the official federal thresholds, which are the same everywhere and do not adjust for local living costs.",
-    ...(data.countiesOffMap ? [`${int(data.countiesOffMap)} of the smallest districts are smaller than one hex, so selecting them outlines nothing on the map.`] : []),
+    ...(data.districtsOffMap ? [`${int(data.districtsOffMap)} of the smallest districts are smaller than one hex, so selecting them outlines nothing on the map.`] : []),
   ]));
 
   return {

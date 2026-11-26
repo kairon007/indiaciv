@@ -8,7 +8,7 @@
 import { fin, ratio } from "./util.js";
 import { frameBox } from "./frame.js";
 
-const COUNTY_LENS = {
+const DISTRICT_LENS = {
   density: "density", income: "income", home_value: "home", poverty: "poverty", median_age: "age", foreign_born: "foreign_born",
   bachelors: "bachelors", broadband: "broadband", commute: "commute", homeownership: "homeownership", uninsured: "uninsured",
   forest: "forest", developed: "developed",
@@ -61,7 +61,7 @@ export function buildData(app) {
   const srcTitle = new Map(sources.map((s) => [s.id, s]));
   const nat = nation.nation || {};
   const vintage = nation.vintage || "ACS 1-year";
-  const countyVintage = districts?.vintage || "ACS 5-year";
+  const districtVintage = districts?.vintage || "ACS 5-year";
 
   // --- fields ---------------------------------------------------------------------------------------------------
   const F = (key, label, format, o = {}) => ({ key, label, format, unit: o.unit || null, higher_is: o.higher_is || "neutral", source: o.source || "", description: o.description || "", lens: o.lens || null, group: o.group || "Economy", derived: !!o.derived });
@@ -84,17 +84,17 @@ export function buildData(app) {
     if (!f) return null;
     const approx = APPROX.has(k);
     return F(k, f.label + (approx ? " ≈" : ""), f.format, {
-      unit: f.unit, higher_is: f.higher_is, source: f.source || "acs_5yr", group: groupOf(k), lens: COUNTY_LENS[k],
-      description: k === "density" ? `Residents ÷ land area, summed over member districts (${countyVintage}).`
-        : `${f.description} Rolled up from districts as a population-weighted mean${approx ? " (an approximation: not the area's own figure)" : ""}${f.source === "acs_5yr" || !f.source ? ` (${countyVintage})` : ""}.`,
+      unit: f.unit, higher_is: f.higher_is, source: f.source || "acs_5yr", group: groupOf(k), lens: DISTRICT_LENS[k],
+      description: k === "density" ? `Residents ÷ land area, summed over member districts (${districtVintage}).`
+        : `${f.description} Rolled up from districts as a population-weighted mean${approx ? " (an approximation: not the area's own figure)" : ""}${f.source === "acs_5yr" || !f.source ? ` (${districtVintage})` : ""}.`,
       derived: true,
     });
   }), ...SUMS.flatMap(([n, p]) => {
     const fn = districts.fields.find((x) => x.key === n), fp = districts.fields.find((x) => x.key === p);
     if (!fn || !fp) return [];
     return [
-      F(n, fn.label, fn.format, { unit: fn.unit, source: fn.source, group: groupOf(n), description: `${fn.description} Summed over member districts (${countyVintage}).`, derived: true }),
-      F(p, fp.label, fp.format, { unit: fp.unit, source: fp.source, group: groupOf(p), lens: COUNTY_LENS[p], description: `${fp.description} Summed counts over member districts ÷ their summed base populations (${countyVintage}).`, derived: true }),
+      F(n, fn.label, fn.format, { unit: fn.unit, source: fn.source, group: groupOf(n), description: `${fn.description} Summed over member districts (${districtVintage}).`, derived: true }),
+      F(p, fp.label, fp.format, { unit: fp.unit, source: fp.source, group: groupOf(p), lens: DISTRICT_LENS[p], description: `${fp.description} Summed counts over member districts ÷ their summed base populations (${districtVintage}).`, derived: true }),
     ];
   })].filter(Boolean) : [];
 
@@ -233,16 +233,16 @@ export function buildData(app) {
       cols.forEach((k, j) => (v[k] = r[j]));
       v.metro = v.mr ? cityName.get(v.mr) || null : null;
       if (v.faith_tradition != null) v.faith_tradition = tradName.get(v.faith_tradition) || v.faith_tradition;
-      return { key: v.geoid, name: shortCounty(v.name), full: v.name, sub: v.state, level: "districts", ref: i, v };
+      return { key: v.district_code, name: shortDistrict(v.name), full: v.name, sub: v.state, level: "districts", ref: i, v };
     });
-    // districts.json rows follow world.json districts; map by geoid anyway in case they ever diverge.
-    const worldIdx = new Map((w.raw.districts || []).map((c, k) => [c.geoid, k]));
+    // districts.json rows follow world.json districts; map by district_code anyway in case they ever diverge.
+    const worldIdx = new Map((w.raw.districts || []).map((c, k) => [c.district_code, k]));
     for (const row of countyRows) row.ref = worldIdx.get(row.key) ?? row.ref;
     const rowByWorld = new Map(countyRows.map((r) => [r.ref, r]));
     // Districts smaller than a hex own no cell: districts.json `cell` (the hex nearest the district's centre) stands in.
     const cellsOfRow = (r) => countyCells.get(r.ref) || (Number.isInteger(r.v.cell) ? [r.v.cell] : []);
     const fields = districts.fields.filter((f) => f.key !== "mr" && f.key !== "district_code" && f.key !== "cell").map((f) => ({
-      ...F(f.key, f.key === "name" ? "District" : f.label, f.format, { unit: f.unit, higher_is: f.higher_is, source: f.source, description: f.description, lens: COUNTY_LENS[f.key], group: groupOf(f.key) }),
+      ...F(f.key, f.key === "name" ? "District" : f.label, f.format, { unit: f.unit, higher_is: f.higher_is, source: f.source, description: f.description, lens: DISTRICT_LENS[f.key], group: groupOf(f.key) }),
     }));
     fields.splice(2, 0, F("metro", "Metro", "text", { group: "Name", description: "The metro or micro area the district belongs to (OMB), if it is on the map." }));
     counties_ = makeLevel({
@@ -271,9 +271,9 @@ export function buildData(app) {
     });
   }
 
-  const countiesOffMap = counties_ ? counties_.rows.filter((r) => !counties_.cellsOf(r).length).length : 0; // no hex, not even a stand-in
+  const districtsOffMap = counties_ ? counties_.rows.filter((r) => !counties_.cellsOf(r).length).length : 0; // no hex, not even a stand-in
   return {
-    app, nation, nat, vintage, countyVintage, countiesOffMap,
+    app, nation, nat, vintage, districtVintage, districtsOffMap,
     levels: { states: states_, metros, districts: counties_ },
     stateCells, countyCells, cellMetro, metroByCity,
     items, typeById,
@@ -282,7 +282,7 @@ export function buildData(app) {
 }
 
 /** "Los Angeles District" → "Los Angeles Co.", "Orleans Parish" → "Orleans Par." (tables and chart labels). */
-export function shortCounty(name) {
+export function shortDistrict(name) {
   return String(name || "").replace(/ District$/, " Co.").replace(/ Parish$/, " Par.");
 }
 
@@ -321,7 +321,7 @@ function makeLevel(def) {
 }
 
 // --- fields from files that load on demand ------------------------------------------------------------------------
-// extendData(data, names) loads the named files (military, districts, citizens) through app.loadData and adds their
+// extendData(data, names) loads the named files (military, city_sectors, citizens) through app.loadData and adds their
 // columns to the levels once per data model. Missing files (null) add nothing. Returns the loaded files by name.
 const F4 = (key, label, format, o = {}) => ({ key, label, format, unit: o.unit || null, higher_is: o.higher_is || "neutral", source: o.source || "", description: o.description || "", lens: o.lens || null, group: o.group || "Other", derived: !!o.derived });
 
@@ -334,7 +334,7 @@ export async function extendData(data, names) {
     data.extended.add(n);
     try {
       if (n === "military") extendMilitary(data, files[n]);
-      if (n === "districts") extendDistricts(data, files[n]);
+      if (n === "city_sectors") extendDistricts(data, files[n]);
       if (n === "citizens") extendCitizens(data, files[n]);
     } catch (err) {
       console.error(`advisors: could not add the ${n} columns`, err);

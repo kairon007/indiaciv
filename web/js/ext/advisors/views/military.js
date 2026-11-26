@@ -275,7 +275,7 @@ export async function mount(ctx) {
   // --- veterans -------------------------------------------------------------------------------------------------
   const vBody = section(el, {
     title: "Veterans and troops at home",
-    note: `Civilian veterans 18+ and active-duty residents 16+, counted where they live (${esc(vint.acs || data.countyVintage)}). State and metro shares are summed counts ÷ summed bases of their districts.`,
+    note: `Civilian veterans 18+ and active-duty residents 16+, counted where they live (${esc(vint.acs || data.districtVintage)}). State and metro shares are summed counts ÷ summed bases of their districts.`,
   });
   let vLevel = "states";
   const vCtl = mk("div", "adv-row");

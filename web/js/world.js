@@ -398,18 +398,18 @@ function prepareResources(res) {
 
 // --- state outlines (selection highlight) ----------------------------------------------------------------------
 
-/** Resolve a state reference (index, abbr, fips, or {abbr|fips|index}) to its index in world.states, or -1. */
+/** Resolve a state reference (index, abbr, code, or {abbr|code|index}) to its index in world.states, or -1. */
 export function stateIndex(w, ref) {
   if (ref == null) return -1;
   const states = w.raw.states;
   if (typeof ref === "number") return ref >= 0 && ref < states.length ? ref : -1;
   if (typeof ref === "object") {
     if (Number.isInteger(ref.index)) return stateIndex(w, ref.index);
-    ref = ref.abbr ?? ref.fips ?? null;
+    ref = ref.abbr ?? ref.code ?? null;
     if (ref == null) return -1;
   }
   const s = String(ref);
-  return states.findIndex((st) => st.abbr === s || st.fips === s);
+  return states.findIndex((st) => st.abbr === s || st.code === s);
 }
 
 /** Closed outline loops of a state as flat [x0, y0, x1, y1, ...] arrays (km), plus a Path2D of them. Cached. */

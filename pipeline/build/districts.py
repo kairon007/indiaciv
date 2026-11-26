@@ -16,9 +16,9 @@ from ..core.hexgrid import HexGrid
 from ..core.paths import WEB_DATA
 from ..core.store import load_interim, load_interim_payload, write_web
 from .cities import nearest_land
-from .disasters import county_declarations
+from .disasters import district_declarations
 from .lenses import (AMENITIES_NOTE, COUNTY_LENSES, DISASTERS_NOTE, FAITH_CATEGORIES, FAITH_NOTE, _optional,
-                     amenities_by_county, dominant_tradition, faith_county, ratio, veterans_share)
+                     amenities_by_district, dominant_tradition, faith_district, ratio, veterans_share)
 
 REQUIRES = ["_world", "census_gazetteer", "acs_5yr", "cbsa_delineation", "cities.json",
             "usrc_2020", "cdc_places", "fema_declarations"]
@@ -116,12 +116,12 @@ def community_values(geoids: list[str], acs: dict) -> dict[str, dict]:
     """geoid → the community_fields() column values (null where the source has no data or its interim is missing)."""
     usrc, places, fema = _optional("usrc_2020"), _optional("cdc_places"), _optional("fema_declarations")
     pl = places["data"]["districts"] if places else {}
-    amen = amenities_by_county(pl, geoids)[0] if places else {}
-    decl = county_declarations(fema["data"], geoids) if fema else {}
+    amen = amenities_by_district(pl, geoids)[0] if places else {}
+    decl = district_declarations(fema["data"], geoids) if fema else {}
     out = {}
     for g in geoids:
         rec = acs.get("0500000US" + g, {})
-        fc = faith_county(usrc["data"]["districts"].get(g)) if usrc else None
+        fc = faith_district(usrc["data"]["districts"].get(g)) if usrc else None
         trad = dominant_tradition(fc["trad"]) if fc else None
         p = pl.get(g) or {}
         vet = rec.get("B21001_002")

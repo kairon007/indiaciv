@@ -46,9 +46,9 @@ def xlsx_rows(path) -> list[list[str]]:
 
 
 def table(path) -> list[dict[str, str]]:
-    """Rows below the header row (the first row that starts with 'MR Code') as dicts."""
+    """Rows below the header row (the first row that starts with 'CBSA Code') as dicts."""
     rows = xlsx_rows(path)
-    start = next(i for i, r in enumerate(rows) if r and r[0] == "MR Code")
+    start = next(i for i, r in enumerate(rows) if r and r[0] == "CBSA Code")
     header = rows[start]
     return [dict(zip(header, r)) for r in rows[start + 1 :] if r and re.fullmatch(r"\d{5}", r[0])]
 
@@ -77,12 +77,12 @@ class CbsaDelineation(Source):
         districts: dict[str, list[str]] = {}
         titles: dict[str, str] = {}
         for r in table(self.raw_dir / FILES["districts"]):
-            fips = r["FIPS State Code"].zfill(2) + r["FIPS District Code"].zfill(3)
-            districts.setdefault(r["MR Code"], []).append(fips)
-            titles[r["MR Code"]] = r["MR Title"]
+            fips = r["FIPS State Code"].zfill(2) + r["FIPS County Code"].zfill(3)
+            districts.setdefault(r["CBSA Code"], []).append(fips)
+            titles[r["CBSA Code"]] = r["CBSA Title"]
         principal: dict[str, list[dict]] = {}
         for r in table(self.raw_dir / FILES["principal_cities"]):
-            principal.setdefault(r["MR Code"], []).append(
+            principal.setdefault(r["CBSA Code"], []).append(
                 {
                     "name": r["Principal City Name"],
                     "place_geoid": r["FIPS State Code"].zfill(2) + r["FIPS Place Code"].zfill(5),

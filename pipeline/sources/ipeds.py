@@ -91,7 +91,7 @@ class IPEDS(Source):
                 continue
             uid = r["UNITID"].strip()
             district = (r.get("COUNTYCD") or "").strip()
-            mr = (r.get("MR") or "").strip()
+            mr = (r.get("CBSA") or "").strip()
             undup, fte = enroll.get(uid, (None, None))
             inst[uid] = {
                 "name": " ".join(r["INSTNM"].split()),

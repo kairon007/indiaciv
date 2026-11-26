@@ -385,7 +385,7 @@ total line on the national row. Labels are plain words (original names; no game'
 ### city_sectors.json (lazy)
 
 Real industry specialisation from BLS QCEW annual averages (`bls_qcew`, ~40 industry slices), as strategy-game
-districts, built by `pipeline/build/districts.py`. 2025 QCEW publishes metros as totals only, so **metro values are
+districts, built by `pipeline/build/city_sectors.py`. 2025 QCEW publishes metros as totals only, so **metro values are
 sums of member districts** (cities.json `districts`), and LQ = (metro jobs in the district's NAICS ÷ metro total covered
 jobs) ÷ (the same US ratio). The total is QCEW industry 10, all ownerships. About 670 kB: load on demand.
 

@@ -138,7 +138,7 @@ function citizens(m) {
     </div>
     <div class="cv-legend-tiles">${tileLegend(m)}<p>${tilesNote}</p></div>
     <h4 class="cv-h4">Member districts <span class="muted">(${(c.districts || []).length})</span></h4>
-    <div class="cv-districts" data-districts><p class="muted cv-note">Loading districts…</p></div>
+    <div class="cv-member-districts" data-member-districts><p class="muted cv-note">Loading districts…</p></div>
   </section>`;
 }
 
@@ -149,12 +149,12 @@ function tileLegend(m) {
     `<span class="cv-tl-i"><i style="background:${esc(m.landColor(g.key))}"></i>${esc(g.label)} <small>${counts.get(g.key)}</small></span>`).join("")}</div>`;
 }
 
-export function countiesTable(m, data) {
+export function districtsTable(m, data) {
   const c = m.city;
   if (!data || !Array.isArray(data.rows)) return `<p class="muted cv-note">District table not available.</p>`;
   const col = Object.fromEntries(data.columns.map((k, j) => [k, j]));
   const want = new Set(c.districts || []);
-  const rows = data.rows.filter((r) => want.has(r[col.geoid])).sort((a, b) => (b[col.population] || 0) - (a[col.population] || 0));
+  const rows = data.rows.filter((r) => want.has(r[col.district_code])).sort((a, b) => (b[col.population] || 0) - (a[col.population] || 0));
   if (!rows.length) return `<p class="muted cv-note">No district rows for this metro.</p>`;
   const maxPop = rows[0][col.population] || 1;
   const show = rows.slice(0, 8);
@@ -333,7 +333,7 @@ function footer(m) {
 
 /**
  * Fill the dock. handlers: {onClose, onState(idx), onPeer(id), onSite(site), onSiteHover(site|null), onPedia,
- * loadCounties() → Promise<districts.json|null>, loadData(name) → Promise<data|null>, onDistricts(list)} (the
+ * loadDistricts() → Promise<districts.json|null>, loadData(name) → Promise<data|null>, onDistricts(list)} (the
  * metro's districts once city_sectors.json is in, for the map plaques).
  */
 /**
@@ -420,7 +420,7 @@ export function render(el, m, h) {
   }, () => { if (czHost.isConnected) czHost.innerHTML = citizensHtml(m, null); });
   const dHost = el.querySelector("[data-districts]");
   const typeSlot = el.querySelector("[data-ctype]");
-  Promise.all([h.loadData?.("districts"), Promise.resolve(h.loadData?.("military")).catch(() => null)]).then(([dd, mil]) => {
+  Promise.all([h.loadData?.("city_sectors"), Promise.resolve(h.loadData?.("military")).catch(() => null)]).then(([dd, mil]) => {
     if (!dHost.isConnected) return;
     dHost.innerHTML = districtsHtml(m, dd ?? null, mil ?? null);
     typeSlot.innerHTML = badgeHtml(m, dd ?? null);
@@ -428,8 +428,8 @@ export function render(el, m, h) {
   }, () => { if (dHost.isConnected) dHost.innerHTML = districtsHtml(m, null, null); });
 
   // Member districts arrive with districts.json (loaded once, on demand).
-  const host = el.querySelector("[data-districts]");
-  Promise.resolve(h.loadCounties()).then((data) => {
-    if (host.isConnected) host.innerHTML = countiesTable(m, data);
+  const host = el.querySelector("[data-member-districts]");
+  Promise.resolve(h.loadDistricts()).then((data) => {
+    if (host.isConnected) host.innerHTML = districtsTable(m, data);
   }, () => { if (host.isConnected) host.innerHTML = `<p class="muted cv-note">District table not available.</p>`; });
 }

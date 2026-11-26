@@ -42,7 +42,7 @@ export async function mount(ctx) {
   const { app, data, el, link } = ctx;
   // Columns from the optional files (garrisons and defense $, industry districts, citizen mixes): loaded on demand,
   // only when the Explorer opens, and added to the levels once.
-  await extendData(data, ["military", "districts", "citizens"]);
+  await extendData(data, ["military", "city_sectors", "citizens"]);
   const avail = ["states", "metros", "districts"].filter((k) => data.levels[k]);
   const saved = load() || {};
   const st = {
@@ -354,9 +354,9 @@ export async function mount(ctx) {
     const srcIds = [fx, fy, fs, fc].filter(Boolean).map((f) => f.source).filter(Boolean);
     srcEl.innerHTML = sourcesHtml(data, [...srcIds, st.level === "districts" ? "acs_5yr" : "acs_1yr"], [
       "Columns marked ≈ are population-weighted means of district values: a fair guide, not the true median of the area.",
-      `Metro and state data are ${esc(data.vintage)}; district data are ${esc(data.countyVintage)}. GDP is BEA, counted where the work is done; jobs are counted where people live.`,
+      `Metro and state data are ${esc(data.vintage)}; district data are ${esc(data.districtVintage)}. GDP is BEA, counted where the work is done; jobs are counted where people live.`,
       "Alaska and Hawaii are not on the map, so they are not in the tables.",
-      ...(st.level === "districts" && data.countiesOffMap ? [`${int(data.countiesOffMap)} small districts are smaller than one hex: they are in the table and chart but cannot be outlined on the map.`] : []),
+      ...(st.level === "districts" && data.districtsOffMap ? [`${int(data.districtsOffMap)} small districts are smaller than one hex: they are in the table and chart but cannot be outlined on the map.`] : []),
     ]);
   }
 

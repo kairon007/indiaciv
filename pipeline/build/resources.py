@@ -166,7 +166,7 @@ def _years(y) -> str:
 
 
 GENERIC = {"solar", "wind", "energy", "project", "farm", "center", "the", "battery", "storage", "power", "bess",
-           "llc", "ranch", "district", "geothermal", "plant", "unit"}
+           "llc", "ranch", "county", "geothermal", "plant", "unit"}
 MINE_KIND = {"Surface": "Surface mine", "Underground": "Underground mine", "Facility": "Mill / processing plant"}
 
 

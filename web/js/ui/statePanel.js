@@ -11,9 +11,9 @@ export function openStatePanel(idx, ctx) {
   const { w, nation } = ctx;
   const n = nation.nation;
   const geo = w.raw.states[idx] || {};
-  // states.json is in the same order as world.json states; fall back to matching by fips.
+  // states.json is in the same order as world.json states; fall back to matching by code.
   let st = ctx.states?.[idx];
-  if (st && geo.fips && st.fips && st.fips !== geo.fips) st = ctx.states.find((s) => s.fips === geo.fips);
+  if (st && geo.code && st.code && st.code !== geo.code) st = ctx.states.find((s) => s.code === geo.code);
   st = st || { ...geo };
   const name = st.name || geo.name || "State";
   const abbr = st.abbr || geo.abbr || "";
@@ -36,7 +36,7 @@ export function openStatePanel(idx, ctx) {
     kind: "state",
     stripe: css(w.stateColor[idx] || [190, 190, 190]),
     title: name,
-    sub: `${esc(abbr)}${geo.fips ? ` · FIPS ${esc(geo.fips)}` : ""}`,
+    sub: `${esc(abbr)}${geo.code ? ` · FIPS ${esc(geo.code)}` : ""}`,
     headExtra: hasEcon ? popLine(st, growthSpan(st, n)) : "",
     sections: [
       st.yields && { title: "Yields · rank among states", html: `<div class="yield-grid">${yieldGrid(nation, st.yields, st.ranks, count)}</div>` },

@@ -16,19 +16,19 @@ class FaithTest(unittest.TestCase):
         return {**base, **kw}
 
     def test_rate_is_computed_from_counts(self):
-        f = lenses.faith_county(self.rec())
+        f = lenses.faith_district(self.rec())
         self.assertAlmostEqual(f["faith"], 60.0)
 
     def test_lds_is_split_out_of_other(self):
-        f = lenses.faith_county(self.rec())
+        f = lenses.faith_district(self.rec())
         self.assertEqual(f["trad"]["other"], 20)
         self.assertEqual(f["trad"]["lds"], 280)
         cats = [c["id"] for c in lenses.FAITH_CATEGORIES]
         self.assertEqual(cats[lenses.dominant_tradition(f["trad"])], "lds")
 
     def test_blank_total_is_null_not_zero(self):
-        self.assertIsNone(lenses.faith_county(self.rec(adherents=None)))
-        self.assertIsNone(lenses.faith_county(None))
+        self.assertIsNone(lenses.faith_district(self.rec(adherents=None)))
+        self.assertIsNone(lenses.faith_district(None))
 
     def test_no_adherents_has_no_dominant_tradition(self):
         zero = {c["id"]: 0 for c in lenses.FAITH_CATEGORIES}
@@ -46,7 +46,7 @@ class AmenitiesTest(unittest.TestCase):
             "b": {"mhlth": 20, "depression": 30, "ghlth": 20, "lpa": 30},
             "c": {"mhlth": None, "depression": 30, "ghlth": 20, "lpa": 30},
         }
-        idx, stats = lenses.amenities_by_county(places, ["a", "b", "c", "d"])
+        idx, stats = lenses.amenities_by_district(places, ["a", "b", "c", "d"])
         self.assertAlmostEqual(idx["a"], 110.0)  # one SD better on all four measures
         self.assertAlmostEqual(idx["b"], 90.0)
         self.assertIsNone(idx["c"])  # a measure missing (e.g. Kentucky in PLACES 2025)
@@ -66,13 +66,13 @@ class DeclarationsTest(unittest.TestCase):
     }
 
     def test_counts_types_and_last_date(self):
-        per = disasters.county_declarations(self.fema, ["01001", "01003", "09120", "09190", "09110"])
+        per = disasters.district_declarations(self.fema, ["01001", "01003", "09120", "09190", "09110"])
         self.assertEqual(per["01001"]["total"], 2)
         self.assertEqual(per["01001"]["hurricane"], 1)
         self.assertEqual(per["01001"]["severe_storm"], 1)  # Tornado → severe storms & tornadoes
         self.assertEqual(per["01001"]["last_date"], "2011-04-28")
         self.assertEqual(per["01003"]["total"], 1)
-        for g in ("09120", "09190"):  # old Fairfield District → the planning regions overlapping it
+        for g in ("09120", "09190"):  # old Fairfield County → the planning regions overlapping it
             self.assertEqual(per[g]["winter"], 1)
         self.assertEqual(per["09110"]["total"], 0)
         self.assertIsNone(per["09110"]["last_date"])

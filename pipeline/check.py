@@ -168,9 +168,9 @@ def check_world(r: Report, w) -> dict | None:
 
     states, districts = w.get("states") or [], w.get("districts") or []
     if not all(isinstance(s, dict) and {"code", "abbr", "name"} <= s.keys() for s in states):
-        r.fail("world.json states: every entry needs fips, abbr, name")
+        r.fail("world.json states: every entry needs code, abbr, name")
     if not all(isinstance(c, dict) and {"district_code", "name"} <= c.keys() for c in districts):
-        r.fail("world.json districts: every entry needs geoid, name")
+        r.fail("world.json districts: every entry needs district_code, name")
 
     ok = True
     owner = w.get("owner")

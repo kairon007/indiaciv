@@ -612,7 +612,7 @@ async function main() {
     read() {
       const sel = state.selectedCity ? { city: state.selectedCity.id }
         : state.selectedState != null ? {
-          state: stateHashRef && stateHashRef.idx === state.selectedState ? stateHashRef.raw : w.raw.states[state.selectedState]?.fips,
+          state: stateHashRef && stateHashRef.idx === state.selectedState ? stateHashRef.raw : w.raw.states[state.selectedState]?.code,
         } : {};
       return {
         lens: state.lens?.id || null,
@@ -1170,7 +1170,7 @@ async function main() {
     // data. Optional files arrive via loadData(name) (and the "data" event); see docs/DATA_CONTRACTS.md.
     data: { world, cities, states, nation, lenses: lensFile, resources, sources: sources || [], districts: null },
     loadData,
-    loadCounties: () => loadData("districts"),
+    loadDistricts: () => loadData("districts"),
     w, cam, state, cityById, lensById,
     // drawing
     requestDraw,

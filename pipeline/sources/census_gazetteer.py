@@ -63,7 +63,7 @@ class CensusGazetteer(Source):
         }
         places = [
             {
-                "district_code": r["GEOID"],
+                "code": r["GEOID"],
                 "usps": r["USPS"],
                 "name": r["NAME"],
                 "lat": float(r["INTPTLAT"]),

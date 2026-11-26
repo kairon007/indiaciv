@@ -31,7 +31,7 @@ async function json(base, name) {
 
 export async function loadStage(base = "../data/") {
   const names = ["world", "cities", "nation", "lenses", "sources", "resources", "states", "infrastructure", "military",
-    "wonders", "trade", "districts", "citizens"];
+    "wonders", "trade", "city_sectors", "citizens"];
   const vals = await Promise.all(names.map((n) => json(base, n)));
   const data = Object.fromEntries(names.map((n, i) => [n, vals[i]]));
   const w = prepareWorld(data.world, data.cities, { resources: data.resources });
@@ -47,7 +47,7 @@ export async function loadStage(base = "../data/") {
   // City-type badges on the banners, as the City View extension hands them to render/banners.js.
   const cityBadges = new Map();
   for (const c of data.cities) {
-    const b = badgeOf(data.districts, c.id);
+    const b = badgeOf(data.city_sectors, c.id);
     if (b && b.district) cityBadges.set(c.id, { label: b.label, color: b.color });
   }
 
@@ -74,7 +74,7 @@ export async function loadStage(base = "../data/") {
     const m = buildModel(app, city);
     m.cityList = data.cities;
     m.landColor = cvLayer.landColor;
-    placeDistricts(m, cityDistricts(data.districts, data.military, id));
+    placeDistricts(m, cityDistricts(data.city_sectors, data.military, id));
     const highlight = {
       cells: new Set(m.footprint), resources: new Set(m.sites.map((s) => s.index)), dimOthers: true,
       color: `rgb(${m.stateRGB.map((v) => v | 0).join(",")})`,

@@ -130,7 +130,7 @@ export async function install(app) {
         onSite: (s) => flyToSite(s),
         onSiteHover: (s) => layer.focus(s ? s.item.cell ?? -1 : cv.pinned),
         onPedia: () => app.pedia?.open?.("Yields"),
-        loadCounties: () => app.loadCounties(),
+        loadDistricts: () => app.loadDistricts(),
         loadData: (name) => app.loadData(name),
         onDistricts: (list) => {
           if (cv.model !== m) return;
@@ -464,11 +464,11 @@ export async function install(app) {
     app.requestDraw();
   }
   const wantBadges = (Rpx) => {
-    if (Rpx > BADGE_RPX && app.data.districts === undefined) app.loadData("districts").catch(() => {});
+    if (Rpx > BADGE_RPX && app.data.city_sectors === undefined) app.loadData("city_sectors").catch(() => {});
   };
-  app.on("data", (e) => { if (e?.name === "districts") setBadges(e.data); });
+  app.on("data", (e) => { if (e?.name === "city_sectors") setBadges(e.data); });
   app.on("camera", (e) => wantBadges(e?.Rpx ?? 0));
-  if (app.data.districts) setBadges(app.data.districts);
+  if (app.data.city_sectors) setBadges(app.data.city_sectors);
   else wantBadges(app.w.grid.R * app.cam.scale);
 
   app.cityView = { open: openCityView, close: () => leave(true), get city() { return cv.city; }, get model() { return cv.model; } };

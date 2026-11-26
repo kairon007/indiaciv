@@ -1,7 +1,7 @@
 """disasters.json – FEMA major-disaster declarations by district and state, and NOAA billion-dollar disasters
 by state (lazy-loaded by the Disasters advisor and the City View; see docs/DATA_CONTRACTS.md).
 
-Also the shared helper `county_declarations()`, used by the Disasters lens (lenses.py) and the
+Also the shared helper `district_declarations()`, used by the Disasters lens (lenses.py) and the
 districts.json `disasters` column, so all three count declarations the same way.
 """
 
@@ -55,7 +55,7 @@ def _map_counties(geoids, ct: dict, on_map: set) -> set:
     return out
 
 
-def county_declarations(fema: dict, districts: list[str]) -> dict[str, dict]:
+def district_declarations(fema: dict, districts: list[str]) -> dict[str, dict]:
     """geoid → {"total", <type id>: n, "last_date"} for every district on the map (0 = none declared, a real zero)."""
     on_map = set(districts)
     ct = fema.get("ct_crosswalk", {})
@@ -81,7 +81,7 @@ def build() -> None:
     on_map = set(districts)
     ct = fema["ct_crosswalk"]
 
-    per = county_declarations(fema, districts)
+    per = district_declarations(fema, districts)
     cols = ["district_code", "total", *TYPE_IDS, "last_date"]
     rows = [[g, *(per[g][c] for c in cols[1:])] for g in districts]
 

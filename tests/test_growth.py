@@ -11,7 +11,7 @@ from pipeline.sources.acs import AcsMetro1Yr
 from pipeline.sources.pep import PepPopulation
 
 YEARS = [2020, 2021, 2022, 2023, 2024, 2025]
-# Chicago-Naperville-Elgin (16980), PEP vintage 2025. On the 2023 borders (Kenosha District, WI,
+# Chicago-Naperville-Elgin (16980), PEP vintage 2025. On the 2023 borders (Kenosha County, WI,
 # is no longer part of it) the metro grew 2021→2025. Comparing ACS 2025 (9,433,437, new borders)
 # with ACS 2021 (9,510,390, old borders incl. Kenosha) showed -0.81%: the bug this replaces.
 CHICAGO_COUNTIES = ["17031", "17037", "17043", "17063", "17089", "17093", "17097", "17111", "17197",
@@ -103,17 +103,17 @@ class PepSourceTest(SourceTestCase):
                   "010,0,0,00,United States,1," + ",".join(str(v) for v in PEP["nation"]) + ",0",
                   "020,1,0,00,Northeast Region,1,1,1,1,1,1,1,0"]
         states += [f"040,1,1,{i:02d},State {i},1,{1000 + i},{1100 + i},1,1,1,{1200 + i},0" for i in range(1, 57)]
-        mr = [f"MR,MDIV,STCOU,NAME,LSAD,ESTIMATESBASE2020,{cols},NPOPCHG2020",
+        mr = [f"CBSA,MDIV,STCOU,NAME,LSAD,ESTIMATESBASE2020,{cols},NPOPCHG2020",
                 '16980,,,"Chicago-Naperville-Elgin, IL-IN",Metropolitan Statistical Area,1,'
                 + ",".join(str(v) for v in PEP["mr"]["16980"]["pop"]) + ",0",
                 '16980,16984,,"Chicago-Naperville-Schaumburg, IL",Metropolitan Division,1,1,1,1,1,1,1,0',
-                '16980,16984,17031,"Cook District, IL",District or equivalent,1,1,1,1,1,1,1,0',
-                '16980,29414,18089,"Lake District, IN",District or equivalent,1,1,1,1,1,1,1,0',
+                '16980,16984,17031,"Cook County, IL",County or equivalent,1,1,1,1,1,1,1,0',
+                '16980,29414,18089,"Lake County, IN",County or equivalent,1,1,1,1,1,1,1,0',
                 '15860,,,"Cañon City, CO",Micropolitan Statistical Area,1,1,2,3,4,5,6,0',
-                '15860,,08043,"Fremont District, CO",District or equivalent,1,1,2,3,4,5,6,0']
+                '15860,,08043,"Fremont County, CO",County or equivalent,1,1,2,3,4,5,6,0']
         mr += [f'{20000 + i},,,"Area {i}, TX",Micropolitan Statistical Area,1,1,1,1,1,1,1,0' for i in range(900)]
         self.put("pep_population/2025/NST-EST2025-ALLDATA.csv", "\n".join(states) + "\n")
-        self.put("pep_population/2025/mr-est2025-alldata.csv", "\n".join(mr) + "\n", "latin-1")
+        self.put("pep_population/2025/cbsa-est2025-alldata.csv", "\n".join(mr) + "\n", "latin-1")
         self.src = PepPopulation()
 
     def test_process(self):

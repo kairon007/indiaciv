@@ -43,7 +43,7 @@ class PepPopulation(Source):
         """{kind: (url, rel_path)} for one vintage."""
         d = f"{BASE}/{_decade(vintage)}-{vintage}"
         return {
-            "mr": (f"{d}/metro/totals/mr-est{vintage}-alldata.csv", f"{vintage}/mr-est{vintage}-alldata.csv"),
+            "mr": (f"{d}/metro/totals/cbsa-est{vintage}-alldata.csv", f"{vintage}/cbsa-est{vintage}-alldata.csv"),
             "states": (f"{d}/state/totals/NST-EST{vintage}-ALLDATA.csv", f"{vintage}/NST-EST{vintage}-ALLDATA.csv"),
         }
 
@@ -74,7 +74,7 @@ class PepPopulation(Source):
             path = self.download(url, rel, force=force)
             with open(path, "rb") as f:
                 first = f.readline()
-            if not first.startswith(b"MR," if kind == "mr" else b"SUMLEV,"):
+            if not first.startswith(b"CBSA," if kind == "mr" else b"SUMLEV,"):
                 self.discard(rel)
                 raise RuntimeError(f"{url}: not the expected CSV (first line {first[:60]!r})")
 
@@ -99,7 +99,7 @@ class PepPopulation(Source):
                 states[r["STATE"].zfill(2)] = pops
         mr: dict[str, dict] = {}
         for r in self._rows(files["mr"][1]):
-            code = r["MR"].strip()
+            code = r["CBSA"].strip()
             if not code.isdigit():
                 continue
             if r["LSAD"].endswith("Statistical Area"):  # the area's own row
@@ -108,7 +108,7 @@ class PepPopulation(Source):
                     "pop": [int(r[f"POPESTIMATE{y}"]) for y in years],
                     "districts": [],
                 }
-            elif r["LSAD"] == "District or equivalent":
+            elif r["LSAD"] == "County or equivalent":
                 mr.setdefault(code, {"name": None, "pop": None, "districts": []})["districts"].append(r["STCOU"].zfill(5))
         if not nation or len(states) < 51 or len(mr) < 900:
             raise RuntimeError(f"PEP vintage {v}: unexpected contents ({len(states)} states, {len(mr)} CBSAs)")

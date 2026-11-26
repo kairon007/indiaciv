@@ -405,7 +405,7 @@ def ranges(loc: Locator, shapes, area, poly_meta, inst_by_key) -> list[dict]:
 
 def _county_key(name: str) -> str:
     n = " ".join(name.lower().replace(".", "").split())
-    for suf in (" city and borough", " census area", " municipality", " borough", " district", " parish"):
+    for suf in (" city and borough", " census area", " municipality", " borough", " county", " parish"):
         if n.endswith(suf):
             return n[: -len(suf)]
     return n

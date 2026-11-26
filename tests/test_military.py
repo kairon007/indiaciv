@@ -49,10 +49,10 @@ class GeometryHelpersTest(unittest.TestCase):
 
     def test_county_name_keys(self):
         k = military._county_key
-        self.assertEqual(k("Fairfax District"), k("Fairfax"))
+        self.assertEqual(k("Fairfax County"), k("Fairfax"))
         self.assertNotEqual(k("Fairfax city"), k("Fairfax"))
         self.assertEqual(k("Norfolk City"), k("Norfolk city"))
-        self.assertEqual(k("St. Louis District"), k("St Louis"))
+        self.assertEqual(k("St. Louis County"), k("St Louis"))
 
 
 def inst(id, district, component="army", tier="base", status="act", area=50.0, cell=0):

@@ -215,10 +215,10 @@ export async function mount(ctx) {
     dSec.innerHTML = "";
     const fema = D.fema || {}, noaa = D.noaa || {};
     dSec.insertAdjacentHTML("beforeend", `<p class="adv-callout adv-caveat">A declaration is an administrative act that unlocks federal aid, not a measure of damage.</p><p class="adv-note">${esc(fema.rule || "")}</p>`);
-    // District rows by geoid.
+    // District rows by district_code.
     const cols = fema.districts?.columns || [];
     const ci = Object.fromEntries(cols.map((k, j) => [k, j]));
-    const cRows = new Map((fema.districts?.rows || []).map((r) => [r[ci.geoid], r]));
+    const cRows = new Map((fema.districts?.rows || []).map((r) => [r[ci.district_code], r]));
     const types = fema.types || [];
     const nat = {};
     for (const s of Object.values(fema.states || {})) for (const [k, v] of Object.entries(s.by_type || {})) nat[k] = (nat[k] || 0) + (v || 0);

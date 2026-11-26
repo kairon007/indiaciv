@@ -152,9 +152,9 @@ export function mount(ctx) {
   el.insertAdjacentHTML("beforeend", sourcesHtml(data, ["acs_1yr", "pep_population", "acs_5yr", "census_gazetteer"], [
     "The growth map colours metro and micro areas by their own change; grey hexes are outside them. Switch the chart to States to colour every hex by its state.",
     `Growth uses Census population estimates; the population totals are ${esc(data.vintage)}. They are different estimates and do not divide exactly.`,
-    `District figures are ${esc(data.countyVintage)} averages (five years pooled), so they lag the 1-year metro and state numbers.`,
+    `District figures are ${esc(data.districtVintage)} averages (five years pooled), so they lag the 1-year metro and state numbers.`,
     "A district's dot shows its median age; the median of a group of districts is not the average of their medians.",
-    ...(data.countiesOffMap ? [`${int(data.countiesOffMap)} of the smallest districts are smaller than one hex, so selecting them outlines nothing on the map.`] : []),
+    ...(data.districtsOffMap ? [`${int(data.districtsOffMap)} of the smallest districts are smaller than one hex, so selecting them outlines nothing on the map.`] : []),
   ]));
 
   return {

@@ -104,12 +104,12 @@ class Faf5(Source):
     def _delineation(self):
         """(code → set of district GEOIDs) for CSA and MR codes, plus {code: title}."""
         members, titles = defaultdict(set), {}
-        for rec in xlsx_records(self.raw_dir / self.DELINEATION, "MR Code"):
-            st, co = rec.get("FIPS State Code", ""), rec.get("FIPS District Code", "")
+        for rec in xlsx_records(self.raw_dir / self.DELINEATION, "CBSA Code"):
+            st, co = rec.get("FIPS State Code", ""), rec.get("FIPS County Code", "")
             if not (st.isdigit() and co.isdigit()):
                 continue
             geoid = st.zfill(2) + co.zfill(3)
-            for code_key, title_key in (("MR Code", "MR Title"), ("CSA Code", "CSA Title")):
+            for code_key, title_key in (("CBSA Code", "CBSA Title"), ("CSA Code", "CSA Title")):
                 code = (rec.get(code_key) or "").strip()
                 if code:
                     members[code].add(geoid)

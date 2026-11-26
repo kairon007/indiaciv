@@ -30,7 +30,7 @@ CAPITAL_CBSA = "47900"  # Washington-Arlington-Alexandria, DC-VA-MD-WV
 DISPLAY_NAME = {"Boise City": "Boise"}  # official MR names that read oddly on a map
 HYPHENATED = {"Winston-Salem", "Wilkes-Barre", "Sedro-Woolley", "Lee's Summit", "Coeur d'Alene"}
 PLACE_SUFFIX = re.compile(
-    r" (city|town|village|borough|municipality|CDP|city and borough|urban district|"
+    r" (city|town|village|borough|municipality|CDP|city and borough|urban county|"
     r"metropolitan government|consolidated government|unified government)\b.*$"
 )
 
@@ -198,7 +198,7 @@ def build() -> None:
     places_by_state: dict[str, list] = {}
     for p in gaz["places"]:
         places_by_state.setdefault(p["usps"], []).append(p)
-    places_by_geoid = {p["district_code"]: p for p in gaz["places"]}
+    places_by_geoid = {p["code"]: p for p in gaz["places"]}
     county_pop = {k[9:]: r.get("B01003_001") for k, r in acs5.items()}
     combos = bea_combos(bea, gaz["districts"])
     pep = load_interim("pep_population")

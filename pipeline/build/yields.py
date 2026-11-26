@@ -263,8 +263,8 @@ def gdp_profile(lines: dict | None, year: int, estimated: set | None = None) -> 
 def bea_combos(bea: dict, gaz_counties: dict) -> dict[str, list[str]]:
     """BEA combination areas → component district FIPS, by matching names to the Gazetteer.
 
-    Virginia: 'Fairfax, Fairfax City + Falls Church, VA*' = Fairfax District + Fairfax city + Falls Church city.
-    Hawaii: 'Maui + Kalawao, HI*' = Maui District + Kalawao District.
+    Virginia: 'Fairfax, Fairfax City + Falls Church, VA*' = Fairfax County + Fairfax city + Falls Church city.
+    Hawaii: 'Maui + Kalawao, HI*' = Maui County + Kalawao County.
     """
     by_name = {(g["usps"], g["name"].lower()): geoid for geoid, g in gaz_counties.items()}
     out = {}
@@ -274,8 +274,8 @@ def bea_combos(bea: dict, gaz_counties: dict) -> dict[str, list[str]]:
         body, _, st = name.rpartition(", ")
         st = st.rstrip("*")
         parts = re.split(r", | \+ ", body)
-        names = [f"{parts[0]} District"] + [
-            re.sub(r" City$", "", p) + (" city" if st == "VA" else " District") for p in parts[1:]
+        names = [f"{parts[0]} County"] + [
+            re.sub(r" City$", "", p) + (" city" if st == "VA" else " County") for p in parts[1:]
         ]
         comps = [by_name.get((st, n.lower())) for n in names]
         if None in comps:

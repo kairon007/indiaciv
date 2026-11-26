@@ -18,7 +18,7 @@ from ..core.geo import MapProjection
 from ..core.hexgrid import HexGrid
 from ..core.store import load_interim, load_interim_payload, write_web
 from .cities import nearest_land
-from .disasters import county_declarations
+from .disasters import district_declarations
 
 REQUIRES = ["_world", "census_gazetteer", "acs_5yr", "usrc_2020", "cdc_places", "fema_declarations"]
 PRODUCES = ["lenses.json"]
@@ -351,7 +351,7 @@ AMENITIES_NOTE = "Model-based CDC estimates of adult health, not a happiness sur
 DISASTERS_NOTE = "A declaration is an administrative act that unlocks federal aid, not a measure of damage."
 
 
-def faith_county(rec: dict | None) -> dict | None:
+def faith_district(rec: dict | None) -> dict | None:
     """USRC district record → {"faith": adherents per 100 residents, "trad": {category: adherents}}; None if no data."""
     if not rec or rec.get("adherents") is None or not rec.get("pop"):
         return None
@@ -366,7 +366,7 @@ def dominant_tradition(trad: dict) -> int | None:
     return best if trad.get(FAITH_CATEGORIES[best]["id"], 0) > 0 else None
 
 
-def amenities_by_county(places: dict, geoids: list[str]) -> tuple[dict, dict]:
+def amenities_by_district(places: dict, geoids: list[str]) -> tuple[dict, dict]:
     """geoid → amenities index (100 − 10 × mean z of AMENITY_MEASURES), plus the z-score reference stats.
 
     z-scores use the mean and standard deviation over the map's districts that have all four measures
@@ -411,7 +411,7 @@ def community_lenses(geoids: list[str], district: list, weights, acs: dict) -> l
     lenses = []
     usrc = _optional("usrc_2020")
     if usrc:
-        fc = [faith_county(usrc["data"]["districts"].get(g)) if district[k] else None for k, g in enumerate(geoids)]
+        fc = [faith_district(usrc["data"]["districts"].get(g)) if district[k] else None for k, g in enumerate(geoids)]
         trad_idx = []
         for i, parts in enumerate(weights):  # hex tradition: adherents of each tradition summed over the hex's district parts
             tot = Counter()
@@ -447,7 +447,7 @@ def community_lenses(geoids: list[str], district: list, weights, acs: dict) -> l
 
     places = _optional("cdc_places")
     if places:
-        idx, stats = amenities_by_county(places["data"]["districts"], geoids)
+        idx, stats = amenities_by_district(places["data"]["districts"], geoids)
         recipe = "; ".join(f"{m} {stats[m][0]:.1f}% ± {stats[m][1]:.1f}" for m in AMENITY_MEASURES)
         release = places["data"].get("release") or ""
         lenses.append({
@@ -467,7 +467,7 @@ def community_lenses(geoids: list[str], district: list, weights, acs: dict) -> l
 
     fema = _optional("fema_declarations")
     if fema:
-        per = county_declarations(fema["data"], geoids)
+        per = district_declarations(fema["data"], geoids)
         start, as_of = fema["data"]["window_start"], fema["data"]["as_of"]
         lenses.append({
             "id": "disasters", "group": "hazards", "name": "Disasters", "icon": "l-disasters", "emoji": "🌪️",

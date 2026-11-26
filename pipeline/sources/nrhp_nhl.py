@@ -12,7 +12,7 @@ from ..core.source import Source, SourceInfo
 from ._resource_util import download_checked
 
 SERVICE = "https://mapservices.nps.gov/arcgis/rest/services/cultural_resources/nrhp_locations/MapServer"
-FIELDS = "NRIS_Refnum,RESNAME,ResType,City,District,State,CertDate"
+FIELDS = "NRIS_Refnum,RESNAME,ResType,City,County,State,CertDate"
 POINTS_Q = SERVICE + f"/0/query?where=Is_NHL%3D%27X%27&outFields={FIELDS}&outSR=4326&f=geojson"
 POLYS_Q = (SERVICE + f"/1/query?where=Is_NHL%3D%27X%27&outFields={FIELDS}&maxAllowableOffset=0.0005"
            "&geometryPrecision=5&outSR=4326&f=geojson")
@@ -61,7 +61,7 @@ class NHLandmarks(Source):
                     continue
                 cert = (p.get("CertDate") or "").strip()
                 out[ref] = {"ref": ref, "name": " ".join((p.get("RESNAME") or "").split()),
-                            "type": p.get("ResType"), "city": p.get("City"), "district": p.get("District"),
+                            "type": p.get("ResType"), "city": p.get("City"), "district": p.get("County"),
                             "state": (p.get("State") or "").strip().upper() or None,
                             "designated": cert[:4] if cert[:4].isdigit() else None,
                             "lon": round(c[0], 5), "lat": round(c[1], 5), "geometry": kind}
