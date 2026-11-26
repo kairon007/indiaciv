@@ -25,11 +25,11 @@ from unittest import mock
 
 import pipeline.__main__ as cli
 import pipeline.sources as sources
-from pipeline.build import catalog
+from pipeline.build import BUILDERS, catalog
 from pipeline.build.catalog import cited_source_ids, resolve_citations
 from pipeline.core.paths import WEB_DATA
 from pipeline.core.source import Source
-from pipeline.sources import BY_ID, RETIRED, SOURCES
+from pipeline.sources import ALL_SOURCES, BY_ID, RETIRED, SOURCES
 
 # The sources that built the map of India: the state outlines, the district outlines,
 # the coastline and the neighbours, the relief, the OSM land cover and the land cover
@@ -124,6 +124,39 @@ class RuleTest(unittest.TestCase):
         self.assertEqual(len(unresolved), 1)
         self.assertIn("acs_1yr", unresolved[0])
         self.assertIn("retired", unresolved[0])
+
+    def test_a_retired_source_is_not_absorbed_by_a_live_id_it_shares_a_prefix_with(self):
+        # natural_earth_roads is a source of its own — the US 1:10m roads release —
+        # not a layer of natural_earth. The prefix rule must not swallow it, or the
+        # source that wrote the roads would be missing from the bibliography without
+        # a word.
+        builders = {"infrastructure": fake_builder(["natural_earth_roads", "natural_earth"], ["infrastructure.json"])}
+        ids, unresolved = resolve_citations(builders, {"infrastructure.json"})
+        self.assertEqual(ids, {"natural_earth"}, "the live source is cited on its own merits")
+        self.assertEqual(len(unresolved), 1)
+        self.assertIn("'natural_earth_roads'", unresolved[0])
+        self.assertIn("retired", unresolved[0])
+
+    def test_no_registered_source_id_is_absorbed_by_a_prefix_match(self):
+        # Every registered id — live or retired — is a source in its own right, so no
+        # retired one may ever be resolved as a layer of a live source that happens to
+        # share its prefix.
+        live = {s.id for s in SOURCES}
+        for sid in sorted({s.id for s in ALL_SOURCES} - live):
+            builders = {"x": fake_builder([sid], ["x.json"])}
+            ids, unresolved = resolve_citations(builders, {"x.json"})
+            self.assertEqual(ids, set(), f"{sid} is retired but was cited")
+            self.assertEqual(len(unresolved), 1, f"{sid} is retired but was not reported")
+            self.assertIn("retired", unresolved[0])
+
+    def test_the_cited_sources_do_not_change_when_the_us_era_files_are_present(self):
+        # Every legacy US-era output in web/data/ pulls in the still-US builders, whose
+        # requirements are retired or missing. None of that may change what is cited.
+        legacy = {"cities.json", "states.json", "nation.json", "lenses.json", "citizens.json",
+                  "resources.json", "districts.json", "disasters.json", "military.json",
+                  "trade.json", "wonders.json", "infrastructure.json", "city_sectors.json"}
+        ids, _ = resolve_citations(BUILDERS, legacy)
+        self.assertEqual(ids, INDIA_SOURCES)
 
     def test_a_builder_that_ships_nothing_is_not_walked(self):
         # The rule is about the files this build ships, so a builder that ships none

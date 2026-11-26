@@ -24,7 +24,7 @@ from __future__ import annotations
 from ..core.fetch import read_manifest
 from ..core.paths import WEB_DATA
 from ..core.store import load_interim_payload, write_web
-from ..sources import RETIRED, SOURCES
+from ..sources import ALL_SOURCES, RETIRED, SOURCES
 
 REQUIRES: list[str] = []
 PRODUCES = ["sources.json"]
@@ -56,6 +56,7 @@ def resolve_citations(builders, shipped) -> tuple[set[str], list[str]]:
     a silent drop would leave a source that fed the map out of the bibliography.
     """
     ids = [s.id for s in SOURCES]
+    registered = {s.id for s in ALL_SOURCES}  # live and retired
     producer = {out: name for name, mod in builders.items() for out in mod.PRODUCES}
     found: set[str] = set()
     walked: set[str] = set()
@@ -77,9 +78,17 @@ def resolve_citations(builders, shipped) -> tuple[set[str], list[str]]:
             return builder_sources(producer[name])
         # A source that writes one interim per layer names them after itself, so the
         # longest matching id wins: osm_vector_landuse is a layer of osm_vector.
-        matches = [i for i in ids if name.startswith(f"{i}_")]
-        if matches:
-            return {max(matches, key=len)}
+        #
+        # The prefix rule may only claim a name that is no source id at all. A name that
+        # is registered — live or retired — is a source in its own right, and a retired
+        # one must not be swallowed by the prefix it happens to share with a live
+        # source: natural_earth_roads is the US 1:10m roads release, not a layer of
+        # natural_earth, and reporting it as cited would leave a source that wrote the
+        # roads out of the bibliography without a word.
+        if name not in registered:
+            matches = [i for i in ids if name.startswith(f"{i}_")]
+            if matches:
+                return {max(matches, key=len)}
         # Nothing to cite. Say so, rather than dropping the requirement quietly.
         reason = RETIRED_SOURCE if name in RETIRED else NO_SUCH_SOURCE
         unresolved.append(f"! {builder}: requires {name!r}, {reason} — it is not cited")
