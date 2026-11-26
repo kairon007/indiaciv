@@ -1,66 +1,69 @@
 # indiaciv: India as a strategy game, built from real data
 
-**Live: [karpathy.ai/usaciv](https://karpathy.ai/usaciv)** · Source code:
-[usaciv-source.zip](https://karpathy.ai/usaciv/usaciv-source.zip) (also linked from the in-app help, `?`)
+**Not published yet.** No domain has been chosen for this project, so every address in the app is the placeholder
+`https://example.invalid/indiaciv`. Change all three of them before you put the site on the internet — see
+[Publishing](#publishing).
 
-![The lower 48 drawn as a 4X strategy map: painted hex terrain, rivers, state names and bronze city banners](docs/images/hero.jpg)
-
-A visualizer (not a game) that draws the **real** United States like a turn-based strategy map. Hex terrain comes
-from elevation and land-cover data. Cities have yield banners built from GDP and job counts. Resources are real
-power plants, mines and shale plays. Roads, railroads, ports, forts and wonders sit on the tiles. There are lenses,
-a City View with citizens and districts, and a council of Advisors for slicing the data. Every number traces back
-to a public source in the in-app **Almanac**.
+A visualizer (not a game) that draws the **real** India like a turn-based strategy map. Hex terrain comes from
+elevation and land-cover data, the country is cut into its 36 states and union territories and its 640 Census-2011
+districts, and the rivers and lakes sit where they actually run.
 
 It is a static site: plain ES modules and Canvas 2D, with no framework, no npm and no build step. The data is built
-by a small Python pipeline that uses only the standard library, from public downloads that need no API keys.
+by a small Python pipeline that uses only the standard library plus one dependency (`rasterio`, for reading the ESA
+WorldCover raster tiles), from public downloads that need no API keys.
 
-<table>
-  <tr>
-    <td><img src="docs/images/east-coast.jpg" alt="The Northeast at mid zoom: Interstates and railroads between city tiles, ports, universities and the city banners of New York, Philadelphia, Baltimore and Washington"></td>
-    <td><img src="docs/images/california.jpg" alt="Central California up close: the snowy Sierra, Central Valley farmland and the coast from San Luis Obispo to Los Angeles"></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/rockies.jpg" alt="The Rockies and the Colorado Plateau: snow-capped ranges, mesas, the Great Basin, Denver and Salt Lake City"></td>
-    <td><img src="docs/images/lens-income.jpg" alt="The income lens: every district coloured by median household income"></td>
-  </tr>
-</table>
+## What is in the map today
 
-## What's in it
+This is **Plan 1 of three**. It is the land, the terrain, the borders and the water — nothing else yet.
 
-- **The map.** Painted hex terrain: forests, crop patchwork, wooded hills, snowy ranges, Great Basin ranges and
-  playas, Colorado Plateau mesas, marsh and suburbs. Coasts and lakes are smoothed. There are rivers and state
-  colours. Cities grow from villages into skylines across several hexes. All art is drawn in code.
-- **Yields.** The top bar and the city banners show Food, Production, Gold, Science and Culture. Gold is GDP from BEA.
-  The others are job counts by industry from the ACS. Click a yield for a report with leaderboards.
-- **Tile improvements.** Interstates and major highways, railroads, the principal ports (ranked by tonnage) and the
-  busiest airports. Turn them on and off from the **Map** menu.
-- **Military.** DoD installations are drawn as forts, one glyph per service, and the largest ranges as restricted
-  ground. The Military advisor has troops and defense dollars by state.
-- **Wonders.** 52 wonders, each chosen by a published rule: the most-visited national parks, the R1 universities
-  with the most R&D, and a set of landmarks.
-- **Trade routes.** The largest interstate freight flows between metro areas (FAF5) are drawn as caravan arcs.
-- **Lenses.** Colour every district by income, degrees, poverty, growth, broadband, homeownership, land cover, faith,
-  wellbeing, disasters, veterans and more. The legend is a histogram you can brush, and it states the caveats.
-- **City View.** Click a city:
-  - Its **citizens** appear as rows of little figures by occupation, age, commute, education and origin, so
-    San Jose's row looks different from Elkhart's.
-  - Its **districts** come from real industry specialisation (BLS QCEW location quotients): Campus, Commercial hub,
-    Industrial zone, Harbor, Theater square, Aerodrome and others. It gets a city-type badge such as
-    "Tech city" or "Motor city".
-  - It also shows GDP by industry, the workforce, resource sites, peer cities and the metro's hexes on the map.
-- **Advisors.** Docked dashboards for Energy & Resources, Economy, People, Prosperity & Housing, Knowledge, Land,
-  Military, Commerce and Culture, each linked both ways with the map. The **Explorer** turns any column of
-  states, metros or 3,100+ districts into a table and a scatter plot, and highlights your selection on the map.
-- **Sharing and navigation.**
-  - Every view has a link (the URL hash holds it), and share images are rendered off-screen.
-  - Search with `/`; press `?` for keyboard help.
-  - Works on phones.
-- **Art gallery** at `/dev/art.html`: every terrain, city, water, icon, banner and map-layer specimen at four zoom
-  levels, for working on the art.
-- **Trailer maker** at `/dev/trailer.html`: renders a 30-second 1080p MP4 trailer of the map frame by frame,
-  entirely in the browser (WebCodecs H.264 and AAC, and a small hand-written MP4 writer, with no tools to install).
-  Its soundtrack is an original score synthesised in code with the Web Audio API and timed to the cuts
-  (`web/dev/trailer/score.js`). The shots, captions, title and URL are in `web/dev/trailer/storyboard.js`.
+- **The grid.** 7,777 hexes of 25 km across, in a 77 × 101 grid, projected with an India Albers equal-area
+  projection. 2,026 of them are Indian land, 2,902 are sea and 2,849 are the neighbours' land.
+- **Painted hex terrain.** Relief comes from ETOPO1 (flat, hills, mountains, peaks) and the land cover from ESA
+  WorldCover 10 m for 2021. Over the land hexes: cropland 46%, forest 27%, grassland 12%, shrub 5%, built-up 2%,
+  wetland 0.4%.
+- **36 states and union territories**, coloured and named on the map. Every land hex belongs to one of them.
+- **640 Census-2011 districts**, with their codes and names; hover a hex to read them. Every land hex knows its
+  district. 578 districts own at least one hex; the other 62 are smaller than a 25 km hex and are placed by the
+  sample points that fall inside them. Thirteen are too small even for that and are assigned to their state by the
+  centre of their outline; one — Lakshadweep — sits out in the sea, and the map cannot place it at all.
+- **46 rivers** and the large lakes, from Natural Earth, drawn through the hexes they cross.
+- **The neighbours** — Pakistan, China, Nepal, Bhutan, Bangladesh, Myanmar, Sri Lanka and the countries of the
+  north-west — drawn as fogged foreign land, with the sea around the peninsula.
+- **The app shell**: pan and zoom, a URL that remembers the view, share images, keyboard help, an art gallery at
+  `/dev/art.html` and a trailer maker at `/dev/trailer.html`.
+
+## What is not in it yet
+
+Being plain about this matters more than a feature list, so:
+
+- **No economy, no people.** No cities, no yields, no top-bar figures, no lenses, no City View, no advisors. The
+  demographic and economic data arrives in **Plan 2** — the Census of India, the NSS household surveys, state
+  domestic product and the rest. Until then the national panel at the top is empty and the search box finds
+  nothing, because there is nothing to show.
+- **No improvements on the map.** The OpenStreetMap extract carries roads, railways, airports, ports and points of
+  interest, but nothing draws them yet. **Plan 3** draws them.
+- **No wonders.** **Plan 3**.
+- **No Military advisor**, and there will not be one: there is no public Indian equivalent of the military
+  installation file that advisor was built on, and shipping a hollow layer would misrepresent the data.
+- **The source registry still carries the placeholder sources** inherited from the project this was forked from.
+  **Plan 2** replaces them with India's own; the Almanac lists the whole registry, so you can always see what is
+  registered and what has been downloaded.
+- **The trailer maker's title card still reads the old project's name.** It renders the India map, but
+  `web/dev/trailer/storyboard.js` has to be edited before the trailer is worth showing.
+
+## What is and is not real
+
+- **The geography is real.** Every hex is a real place. Its relief is sampled from ETOPO1 at about 9 km, its land
+  cover from ESA WorldCover 10 m for 2021, its state and district from published boundaries, its rivers and lakes
+  from Natural Earth.
+- **The demography is not here yet.** This build has no people in it at all: no population, no jobs, no GDP, no
+  incomes, no yields, no lenses. That is Plan 2, and until it lands nothing on the map is a statistic.
+- **Boundaries are the ones published, in the vintage published.** The state layer is the generalised geoBoundaries
+  ADM1 layer, whose publisher reports boundary year 2011 while carrying all 36 current units. The district layer is
+  the 2011 census. Districts created since 2011 are reconciled by a published crosswalk rather than redrawn.
+- **Positions are schematic.** A hex is 25 km across and shows the place it covers, not a field of view: a district
+  name on a hex means "this hex is mostly in that district", and a hex averages 1,624 km².
+- **Missing data stays missing.** It is null, never 0.
 
 ## Quick start
 
@@ -71,24 +74,30 @@ installing.
 uv run python -m pipeline serve        # http://127.0.0.1:8765
 ```
 
-The built data (`web/data/`, about 6 MB) is included, so that is all it takes to run it. `web/` is a self-contained
+The built data (`web/data/`, about 450 KB) is included, so that is all it takes to run it. `web/` is a self-contained
 static site that you can upload to any static host (Netlify, S3, GitHub Pages…).
 
 To make a deploy package:
 
 ```bash
-uv run python -m pipeline package      # → usaciv.zip: one file to upload
+uv run python -m pipeline package      # → indiaciv.zip: one file to upload
 ```
 
-`usaciv.zip` unzips to a `usaciv/` folder: `web/` without the dev pages, plus `usaciv-source.zip`: this whole project, minus downloads and
-caches, which the in-app help links to. If you publish your own copy, change the address `karpathy.ai/usaciv` in
-`web/index.html` (the social-card tags), in `SITE_URL` in `web/js/app/share.js` (printed on share images) and in
-`web/dev/trailer/storyboard.js`.
+`indiaciv.zip` unzips to an `indiaciv/` folder: `web/` without the dev pages, plus `indiaciv-source.zip`: this whole
+project, minus downloads and caches, which the in-app help links to.
 
-> **The site address is still a placeholder.** No domain has been chosen for indiaciv, so the social-card and
-> canonical URLs in `web/index.html` and the `SITE_URL` in `web/js/app/share.js` all read
-> `https://example.invalid/indiaciv`. Change every one of them to the real address before publishing, so that
-> share cards and share images point at the India site and not at the US one.
+### Publishing
+
+No domain has been chosen for this project yet, so every address in the app is the placeholder
+`https://example.invalid/indiaciv`:
+
+- the social-card and canonical URLs in `web/index.html` (`og:url`, `og:image`, `twitter:image`, `canonical`);
+- `SITE_URL` in `web/js/app/share.js`, which is printed on the share images;
+- the end-card URL in `web/dev/trailer/storyboard.js`.
+
+Change all three to the real address before publishing, so that share cards and share images point at the India site
+and nowhere else. The `indiaciv-source.zip` that the in-app help links to is written by the packaging command, so it
+travels with the package.
 
 To rebuild the data from the original publishers:
 
@@ -96,14 +105,20 @@ To rebuild the data from the original publishers:
 uv run python -m pipeline all          # download (cached) → process → build web/data/*.json → check
 ```
 
-The first full run downloads about 500 MB into `data/raw/` (not included in the source zip). Later runs reuse the cache.
+The first full run downloads about 9.4 GB into `data/raw/` (not included in the source zip) — 7.5 GB of it is the
+ESA WorldCover tiles and 1.7 GB is the OpenStreetMap extract of India. Later runs reuse the cache.
+
+> **The check gate fails on purpose today.** `uv run python -m pipeline check` exits 1 with exactly four FAILs:
+> `cities.json`, `states.json`, `nation.json` and `lenses.json` are missing, because Plan 2 builds them. That is the
+> gate working, not a broken build.
 
 ## How it works
 
 ```
 pipeline/
   core/       shared plumbing: cached downloads with a provenance manifest (fetch.py), the Source base class,
-              projection (geo.py), hex grid (hexgrid.py), atomic JSON IO (store.py)
+              projection (geo.py), hex grid (hexgrid.py), atomic JSON IO (store.py), a stdlib shapefile/DBF
+              reader (shapefile.py)
   sources/    one module per data source: fetch() raw files, process() → data/interim/<id>.json
   build/      builders that put the sources onto the hex map → web/data/*.json
   check.py    validates web/data against docs/DATA_CONTRACTS.md and prints a data-quality report
@@ -114,7 +129,7 @@ web/
               ui/ (panels, lenses, Almanac, minimap), app/ (app API, search, sharing, URL state),
               ext/ (extensions: City View, Advisors, map layers)
   data/       the generated JSON the browser loads
-  dev/        the art gallery
+  dev/        the art gallery and the trailer maker
 docs/         DATA_CONTRACTS.md: the shape of every web/data file, shared by pipeline and browser
 ```
 
@@ -150,7 +165,7 @@ uv run python -m pipeline build --force               # rebuild everything
 uv run python -m pipeline check                       # validate web/data + data-quality report (exit 1 on FAIL)
 uv run python -m pipeline all [--offline]             # fetch + process + build + check
 uv run python -m pipeline serve [--port 8765]         # serve web/
-uv run python -m pipeline package                     # usaciv.zip: the site to upload, with the source inside
+uv run python -m pipeline package                     # indiaciv.zip: the site to upload, with the source inside
 uv run python -m unittest discover -s tests           # tests
 ```
 
@@ -168,73 +183,63 @@ uv run python -m unittest discover -s tests           # tests
 
 ## Data sources
 
-All are public and none needs an API key: 31 sources in all. The Almanac (open it from the top bar) lists the exact
-files, URLs, checksums and caveats.
+All are public and none needs an API key. The Almanac (open it from the top bar) lists the exact files, URLs,
+checksums and caveats for every registered source.
 
-| Source | Publisher | Used for |
-|---|---|---|
-| Cartographic boundaries 2023, 1:20M | U.S. Census Bureau | Land vs. water, state borders, district lookup |
-| Gazetteer 2024 | U.S. Census Bureau | City locations, district land area |
-| MR delineation files, July 2023 | Census / OMB | Metro member districts, principal cities |
-| American Community Survey 1-year (2025) | U.S. Census Bureau | City and state yields and panels, citizens, the national top bar |
-| American Community Survey 5-year (2024) | U.S. Census Bureau | District lenses, veterans |
-| Population estimates (vintage 2025) | U.S. Census Bureau | Population growth, yearly metro population |
-| CAGDP2, GDP by district and industry | Bureau of Economic Analysis | Gold yield (GDP), GDP by industry |
-| ETOPO1 via ERDDAP | NOAA NCEI | Relief, hill-shading, ocean depth |
-| NLCD 2021 | USGS / MRLC | Land cover |
-| Natural Earth 1:50m and 1:10m | Natural Earth | Neighbouring countries, lakes, rivers, roads, railroads |
-| EIA-860M generator inventory | Energy Information Administration | Power plants |
-| Mine-level coal production | Energy Information Administration | Coal mines |
-| Mines data set | Mine Safety and Health Administration | Mine locations, metal mines |
-| Tight oil & shale gas plays | Energy Information Administration | Oil and gas resources |
-| QCEW annual averages by district | Bureau of Labor Statistics | Districts and city-type badges |
-| Principal Ports of the United States | U.S. Army Corps of Engineers | Ports |
-| Enplanements, all-cargo data, NASR | Federal Aviation Administration | Airports |
-| Freight Analysis Framework FAF5 | FHWA / BTS | Trade routes |
-| MIRTA installations and ranges, FY2025 | Department of Defense | Forts, restricted ground |
-| Personnel by duty state | Defense Manpower Data Center | Troops by state |
-| Defense Spending by State | DoD Office of Local Defense Community Cooperation | Defense dollars by state |
-| Park boundaries; Visitor Use Statistics | National Park Service | Park wonders, protected land |
-| National Historic Landmarks | National Park Service | Landmark wonders |
-| IPEDS directory and enrollment | NCES, Department of Education | Universities |
-| HERD Survey | National Science Foundation (NCSES) | Universities ranked by R&D |
-| 2020 U.S. Religion Census | ASARB, distributed by ARDA | Faith lenses |
-| PLACES district data | CDC | Wellbeing lens |
-| Disaster Declarations Summaries | FEMA (OpenFEMA) | Disasters lens |
-| Billion-Dollar Weather and Climate Disasters | NOAA NCEI | Billion-dollar disasters by state |
+These are the six the map itself is built from:
+
+| Source | Publisher | Licence | Used for |
+|---|---|---|---|
+| India administrative boundaries, level 1 (36 states and union territories) | geoBoundaries (geoLab, William & Mary), from the DataMeet India community | CC BY 2.5 IN | State borders, hex ownership |
+| District boundaries of India, 2011 census (640 districts) | Census of India, redistributed by the DataMeet India community (india-geodata) | Government work (Census of India), redistributed openly | District borders, district lookup |
+| ETOPO1 global relief model | NOAA National Centers for Environmental Information (via ERDDAP) | Public domain (government work) | Relief: flat, hills, mountains, peaks; ocean depth |
+| Natural Earth 1:50m (countries, lakes, rivers) | Natural Earth | Public domain | Neighbouring countries, lakes, rivers |
+| OpenStreetMap vector extract of India (Geofabrik free shapefiles) | OpenStreetMap contributors, packaged by Geofabrik | ODbL 1.0 | Roads, rail, water, landuse, natural features, places, points of interest, transport features |
+| ESA WorldCover 10 m global land cover (2021 v200) | European Space Agency and the WorldCover consortium | CC BY 4.0 | Land cover: forest, cropland, grassland, shrub, wetland, built-up |
+
+Two notes on the OSM extract. It deliberately leaves out the minor street network (4.1 million residential, service
+and path features) and the 10 million building footprints, because a country-scale map draws neither. And the land
+cover on the map comes from ESA WorldCover, so the cropland you see is measured land cover, not what a crowd mapped
+as farmland — the OSM landuse and natural polygons are only a fallback, for the cells WorldCover leaves unmapped.
 
 ### Reading the map honestly
 
-The map is drawn to be fun, but the numbers are real, so it is worth knowing where the game metaphor stops:
+The map is drawn to be fun, but what is on it is real, so it is worth knowing where the game metaphor stops:
 
-- **Yields are names given to real figures.** Gold is GDP. Food, Production, Science and Culture are job counts by
-  industry, counted where people live.
-- **Positions are schematic.** Each hex is about 1,600 km² and shows the place it covers. District plaques show
-  what a metro specialises in, not where in the metro those jobs are. Roads and rail are generalised line work.
-- **Missing data stays missing:** it is null, never 0. Where a publisher suppresses a figure, the map says so or
-  marks the estimate (≈).
-- **Selections are rules, not opinions.** Wonders, forts and trade routes are picked by rules that are published
-  inside the data files and shown in the app.
-- **Every lens states its caveat.** For example, the Religion Census counts congregations' adherents, not what
-  residents believe, and covers about half the population.
+- **The boundaries are the published ones.** A hex that shows a district name is mostly in that district. 578 of the
+  640 districts own at least one hex; the other 62 are smaller than a 25 km hex, and are placed by the sample
+  points that fall inside them — thirteen are too small even for that and are placed by the centre of their outline.
+- **The terrain is sampled, not surveyed.** Each hex takes the mean and the spread of the ETOPO1 elevation samples
+  inside it, so a hex is a summary of a real hillside, not a measurement of one point.
+- **The land cover is a 2021 snapshot** of ESA WorldCover 10 m, downsampled to a 1 km class grid and sampled on a
+  4 km lattice inside each hex. It says what was on the ground in 2021, not what is on it now.
+- **Three states own no hex at all** — Chandigarh, Dadra and Nagar Haveli and Daman and Diu, and Lakshadweep are
+  smaller than a 25 km hex. Delhi, Puducherry, Andaman & Nicobar, Goa and Sikkim own one to four. Zooming in is the
+  only way to see them.
+- **Selections are rules, not opinions.** Every layer states the rule that produced it, inside the data file.
+- **Every lens states its caveat.** The lenses arrive in Plan 2, and the rule applies to them.
 
 ### Credits and terms
 
-The code is MIT-licensed (see [LICENSE](LICENSE)). That licence covers the code only, not the data. Most of the
-data comes from U.S. federal agencies and is in the public domain. Natural Earth is public domain. The faith lenses
-are figures derived from the 2020 U.S. Religion Census (© 2022 ASARB). They are used under the ARDA usage terms,
-which ask for credit to the Association of Statisticians of American Religious Bodies and the Association of
-Religion Data Archives. Please keep that credit if you reuse them.
+The code is MIT-licensed (see [LICENSE](LICENSE)). That licence covers the code only, not the data:
+
+- geoBoundaries ADM1 is CC BY 2.5 IN — credit geoBoundaries (geoLab, William & Mary);
+- the district polygons are Census of India government work, redistributed openly by the DataMeet India community;
+- the OpenStreetMap extract is ODbL 1.0 — credit OpenStreetMap contributors;
+- ESA WorldCover is CC BY 4.0 — credit ESA and the WorldCover consortium;
+- Natural Earth and ETOPO1 are in the public domain.
+
+Please keep the credits if you reuse the data.
 
 The look is inspired by turn-based 4X strategy games, but every glyph, icon and texture here is original and drawn
 in code. This project is not affiliated with or endorsed by any game publisher.
 
 ## Ideas
 
+- Insets for the small states and the island territories, so the whole country is on the map at once.
 - A district-level elections lens.
-- Alaska and Hawaii insets, so the whole country is on the map.
-- USDA crops as agricultural resources.
+- Crop estimates from the agriculture ministry as agricultural resources.
 - A district "Specialisation" lens from `city_sectors.json`.
-- A time slider: yearly population (2020 onwards) is already in `cities.json`, and BEA has GDP history.
+- A time slider: yearly population and state domestic product history, once Plan 2 has them.
 
 Forks and experiments are welcome.
