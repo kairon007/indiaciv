@@ -1976,7 +1976,12 @@ class _CoverIndex:
 **2c. The build() function.** Rewrite it so that:
 
 - `bounds = load_interim("india_boundaries")`, `districts_src = load_interim("india_districts")`,
-  `ne = load_interim("natural_earth")`, `etopo = load_interim("etopo")`, `osm = load_interim("osm_vector")`
+  `ne = load_interim("natural_earth")`, `etopo = load_interim("etopo")`,
+  `osm = load_interim("osm_vector_landuse")`, `osm_nat = load_interim("osm_vector_natural")`
+
+  The OSM layers are one interim each (Task 8), and each interim holds its features under
+  the key `"features"`. So the land-use shapes are `osm["features"]` and the natural ones
+  `osm_nat["features"]` — and the world builder loads 310 MB of OSM data, not 1.06 GB.
 - `states = bounds["states"]` (already sorted by name) and
   `districts = districts_src["districts"]` (already sorted by code)
 - the projection fit uses the **states**' rings, exactly as the US builder fits the lower 48
@@ -1990,8 +1995,8 @@ class _CoverIndex:
 
 ```python
     # --- land cover from OSM landuse --------------------------------------------------
-    shapes = [(p, _rings_of(g)) for p, g in osm["landuse"] if _rings_of(g)]
-    shapes += [(p, _rings_of(g)) for p, g in osm["natural"] if _rings_of(g)]
+    shapes = [(p, _rings_of(g)) for p, g in osm["features"] if _rings_of(g)]
+    shapes += [(p, _rings_of(g)) for p, g in osm_nat["features"] if _rings_of(g)]
     cover_idx = _CoverIndex(shapes, proj)
     lattice = hex_lattice(HEX_RADIUS_KM, COVER_STEP_KM)
     cover = [0] * grid.size
