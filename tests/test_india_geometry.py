@@ -13,6 +13,9 @@ class TestIndiaProjection(unittest.TestCase):
         # n = (sin(lat1) + sin(lat2)) / 2. Both parallels are north of the equator,
         # so n is positive; for 12.47N and 35.16N it is about 0.396.
         self.assertAlmostEqual(a.n, (math.sin(math.radians(12.47)) + math.sin(math.radians(35.16))) / 2, places=9)
+        # rho0 is strictly monotonic in lat0 for fixed parallels, so it pins the latitude
+        # of origin: 23.5N gives 14471.055, while the old US 37.5N would give 12897.587.
+        self.assertAlmostEqual(a.rho0, 14471.054988499, places=6)
 
     def test_round_trip_through_india(self):
         a = Albers()
@@ -29,7 +32,7 @@ class TestIndiaProjection(unittest.TestCase):
         self.assertAlmostEqual(lon, 78.9, places=6)
         self.assertAlmostEqual(lat, 22.3, places=6)
 
-    def test_india_is_wider_than_tall_in_map_km(self):
+    def test_india_extents_in_map_km(self):
         a = Albers()
         west = a(68.1, 23.0)[0]
         east = a(97.4, 23.0)[0]
