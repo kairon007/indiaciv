@@ -19,20 +19,22 @@ class BuilderSkipTest(unittest.TestCase):
     def test_the_india_builders_run(self):
         # districts is one of them: Plan 2 gave it India's census and the Local
         # Government Directory, so it no longer waits on the retired US sources.
-        for name in ("world", "catalog", "districts"):
+        # cities is one of them too: Plan 2 gave it the Census of India's own urban
+        # agglomerations, so it no longer waits on the ACS and the CBSA delineation.
+        for name in ("world", "catalog", "districts", "cities"):
             self.assertNotIn(name, self.skipped, f"{name} must not be skipped")
 
     def test_the_us_builders_are_skipped(self):
         # states and lenses are not among them: Plan 2 rewrote them for India, on the
         # census, MoSPI's state domestic product and NITI's own figures.
-        for name in ("cities", "citizens", "city_sectors", "disasters", "infrastructure",
+        for name in ("citizens", "city_sectors", "disasters", "infrastructure",
                      "military", "resources", "trade", "wonders"):
             self.assertIn(name, self.skipped, f"{name} should be skipped: its sources are retired")
             self.assertTrue(self.skipped[name], f"{name} is skipped without saying why")
 
     def test_the_reason_names_the_missing_source(self):
-        reasons = " ".join(self.skipped["cities"])
-        self.assertIn("census_gazetteer", reasons)
+        reasons = " ".join(self.skipped["citizens"])
+        self.assertIn("acs_1yr", reasons)
         self.assertIn("retired", reasons)
 
     def test_a_source_whose_module_was_deleted_is_named_too(self):
@@ -41,8 +43,8 @@ class BuilderSkipTest(unittest.TestCase):
 
     def test_a_builder_that_needs_another_builders_output_is_skipped_with_it(self):
         reasons = " ".join(self.skipped["trade"])
-        self.assertIn("cities.json", reasons)
-        self.assertIn("skipped builder cities", reasons)
+        self.assertIn("infrastructure.json", reasons)
+        self.assertIn("skipped builder infrastructure", reasons)
 
     def test_a_builder_with_only_live_sources_is_never_skipped(self):
         """A builder whose data is merely missing fails loudly on the file; it is not skipped."""
