@@ -40,6 +40,10 @@ export function initPedia(data) {
       hexes, each ${data.world.grid.radius * 2} km corner to corner. Each hex belongs to the state or union
       territory and the district under its centre. Terrain comes from elevation samples inside each hex.</p>
       ${hasCities ? "" : `<p class="muted">This data build has no city data, so none are drawn on the map.</p>`}
+      ${hasCities ? `<p>The ${(data.cities || []).length} cities are the Census of India's own <b>Class-I</b> urban entities: the
+      urban agglomerations and towns of 100,000 people and above that could be placed. Between them they hold
+      seven in ten of the people the census counted as urban. There is no metro layer — the census publishes no
+      metropolitan-region table — so a city's region is left empty rather than invented.</p>` : ""}
       <h4>Controls</h4>
       <p>Drag or arrow keys / WASD to pan · scroll, +/– or double-click to zoom · click a state to open it ·
       / or ⌘K to search · ? for all shortcuts · Esc to close.</p>

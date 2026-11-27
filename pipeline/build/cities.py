@@ -428,6 +428,7 @@ def build() -> None:
 
     cities = []
     overridden, matched_by_name, centred, dropped, no_district = [], [], [], [], []
+    dropped_ids: list[str] = []
     for city in census["cities"]:
         districts = sorted({map_code_of[code] for code in city["district_codes"] if code in map_code_of})
         if not districts:
@@ -469,6 +470,7 @@ def build() -> None:
                 centred.append(city["full"])
         if place is None:
             dropped.append(city["full"])
+            dropped_ids.append(city["id"])
             continue
 
         x, y = proj(place["lon"], place["lat"])
@@ -555,6 +557,10 @@ def build() -> None:
     save_interim("_cities", {
         "vintage": VINTAGE,
         "cities": cities,
+        # The cities the OSM extract cannot place are recorded, so that the gate can tell
+        # a city that was dropped on purpose from one that was forgotten: the Census's
+        # own 468 are the drawn cities plus these.
+        "dropped": [{"id": i, "name": n} for i, n in zip(dropped_ids, dropped)],
         # The override table travels with the data, the way the district crosswalk does:
         # it says which city each curated position belongs to, and where it came from.
         "position_overrides": {

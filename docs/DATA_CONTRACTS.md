@@ -3,13 +3,15 @@
 The pipeline (Python) and the browser (web/js) agree on these files in `web/data/`. Change a contract here first, then on
 both sides. All coordinates are **map km**: Albers equal-area, origin top-left, y **down** (see `pipeline/core/geo.py`).
 Per-cell arrays have length `grid.cols * grid.rows`, with index `row * cols + col` (pointy-top, odd-r layout, see
-`pipeline/core/hexgrid.py` ⇄ `web/js/hex.js`). `null` always means "no data". Never write `0` as a stand-in for "unknown".
+`pipeline/core/hexgrid.py` ⇄ `web/js/hex.js`). `null` always means "no data". Never write `0` as a stand-in for "unknown":
+every figure that counts people, money or land is either `null` or a positive number.
 
-**What this build ships.** `web/data/` holds two files: `world.json` and `sources.json`. Every other section below
-describes a file that **Plan 2 or Plan 3 has not built yet**, and most of those sections are still the contracts
-inherited from `usaciv` — US shapes, US agencies, US codes. Read them as the shape the Indian file has to take, not
-as a description of what `web/data/` holds today. Where a contract is about this build's own data or code, it is
-stated for India.
+**What this build ships.** `web/data/` holds seven files: `world.json`, `districts.json`, `states.json`, `nation.json`,
+`cities.json`, `lenses.json` and `sources.json`. Every section below describes one of them, in India's own shapes. The
+sections at the end — the optional map-layer files — are the **inherited `usaciv` contracts**: files this build does
+not ship, kept as the shape the Indian file has to take in Plan 3. They are not descriptions of what `web/data/` holds
+today, and where they mention a US agency, a US code or a US unit, that is the shape to be replaced, not a fact about
+India.
 
 ## Pipeline conventions
 
@@ -17,14 +19,21 @@ stated for India.
   `process()` returns a dict. It may include `"vintage"` (str) and `"_files"` (list of raw-file paths relative to
   `data/raw/<id>/` that this processing actually used; the Almanac cites only those).
 * **Builders** (`pipeline/build/*.py`) are discovered automatically: a module with `REQUIRES`, `PRODUCES` and `build()`.
-  They run in dependency order. Interims made by builders start with `_`. Helpers without `build()` (e.g. `yields.py`) are fine.
-* The **`_world` interim** (made by `world`) holds: `grid`, `projection` (`MapProjection` kwargs), `owner`, `district`,
-  `district_samples` (7 district indices per Indian cell, `[]` for other cells; sample 0 = centre), `states` (state code
-  list, same order as world.json states), `districts` (Census 2011 district code list), `water`, `cover`, `pct` (same as
-  world.json). Builders that need to know whether a cell is land must use `owner[cell] >= 0`.
-* Python is **standard library only**. Downloads go through `Source.download()` (or `Source.download_prefix()` for the
-  leading block of a big sorted file), which cache them and record provenance in `data/raw/<id>/manifest.json`;
-  `Source.discard(rel_path)` forgets a cached file that turned out to be bad. All three wrap `core.fetch`.
+  They run in dependency order. Interims made by builders start with `_`. Helpers without `build()` (e.g. `yields.py`,
+  `india_yields.py`, `crosschecks.py`) are fine.
+* The **`_world` interim** (made by `world`) holds, under `data`: `grid`, `projection` (`MapProjection` kwargs),
+  `owner`, `district`, `district_samples` (**exactly 7 district indices per Indian cell**, `[]` for other cells; sample
+  0 = centre), `states` (state code list, same order as world.json states), `districts` (Census 2011 district code list),
+  `water`, `cover`, `pct` (same as world.json), `projection`, and **`placed_districts`** — the districts the 25 km grid
+  cannot resolve, each `{code, name, cell, state, displaced, snapped, distance_km}`: the hex it was placed on, the
+  district it would otherwise have been merged into, whether it was snapped to a neighbouring hex, and how far it sits
+  from its true centre. The fourteen placed districts are Delhi's three, Yanam, Mahe, Karaikal, Diu, Dadra & Nagar
+  Haveli, the two Andaman districts and Lakshadweep. Their people are counted whole on the hex they are placed on.
+  Builders that need to know whether a cell is land must use `owner[cell] >= 0`.
+* Python is **standard library only**, apart from `rasterio`, which reads the ESA WorldCover raster tiles. Two readers
+  carry the plan's own weight and are stdlib: the OOXML/BIFF workbook reader in `pipeline/sources/_resource_util.py`
+  (the MoSPI and AISHE workbooks) and the PDF text extractor in `pipeline/sources/_pdf_text.py` (the PLFS report, whose
+  fonts are subsetted and defeat a naive reader).
 * Under `--offline` (`core.fetch.OFFLINE`, `Source.offline`) sources skip discovery requests and use the newest complete
   cached data; a download of a file that is not cached raises `OfflineError`.
 * **Builder checks.** Any module in `pipeline/build/` may define `check(web_dir: Path) -> list[(level, message)]`, level one
@@ -34,14 +43,17 @@ stated for India.
   tests run every discovered check against a dataset without your files); a check that raises is reported as a FAIL.
   Validate your file's shape against this document (keys, types, null rules, cell ranges against world.json) and add a
   short data-quality summary (counts, coverage) as PASS/NOTE lines.
-* **ACS interims.** `acs_1yr` keeps every estimate line (`<TABLE>_<line>`, e.g. `C24010_007`) of its tables for the nation
-  (`geos["0100000US"]`), the states (`geos["0400000USss"]`) and every MR (`mr["<5-digit code>"]`): `b01003 c24030 b19025
-  b19013 b25064 b25077 b23025` plus, for citizens, `c24010` (occupation; male lines 002-037, female = male + 36), `b01001`
-  (age; male 003-025, female = male + 24), `b01002` (median age), `c08301` (commute), `c15003` (education 25+) and `b05002`
-  (place of birth). Sexes are **not** summed in the interim: builders add male + female lines. Census leaves some small
-  CBSAs out of a table entirely (C24010 has 520 of 536 CBSAs, C08301 525, B05002 535): the MR's record then simply lacks
-  those keys (treat as null). `acs_5yr` (`geos["0500000USsscc"]`, districts) adds `b21001` (veterans: `B21001_001` civilian
-  population 18+, `_002` veterans) and `b23025` (`B23025_001` population 16+, `_006` in the armed forces, by residence).
+* **The plan's cross-checks** live in `pipeline/build/crosschecks.py`, a helper module that defines `check(web_dir)` and
+  nothing else. It carries the eight cross-checks that decide whether "India in numbers" is done — the states'
+  populations against 1.21 billion, the districts against the states, MoSPI's domestic product against the nation's,
+  the cities against the Census's own urban table, the hex land against the district areas, the map's districts against
+  today's, the lens values, and the rule that no unknown is written as `0`. They read `web/data/` and, where the browser
+  never sees the data (the Census's urban table, the hex samples), the interims the builders wrote.
+* **India's interims.** `census_pca` (the 2011 Primary Census Abstract, 640 districts: population, workers, literacy,
+  sex ratio, area), `census_pca_sub` (the same tables at sub-district level), `lgd_subdistricts` (the Local Government
+  Directory's current sub-district layer), `district_changes` (the DataMeet historical district tables), `census_ua` (the
+  Class-I urban agglomerations and towns), `census_religion` (table C-01), `mospi_gsdp`, `plfs`, `aishe`, `niti_sdg`,
+  `nfhs5`. Each is a Government work except the two redistributed by the DataMeet community.
 
 ## world.json
 
@@ -72,7 +84,7 @@ stated for India.
   },
   "states":   [{"code": "IN-AN", "abbr": "AN", "name": "Andaman & Nicobar", "since": null}],
   "districts": [{"code": "0101", "district_code": "0101", "name": "Kupwara", "state_code": "01",
-                 "since": null, "area_km2": null, "population": null}],
+                 "since": null, "area_km2": 2008.9, "population": 870354, "population_2011": 870354}],
   "rivers":   [{"name": "Ganges", "rank": 1, "pts": [x0, y0, x1, y1, ...]}]   // clipped to the map; no lake centerlines
 }
 ```
@@ -83,13 +95,21 @@ stated for India.
   this build carries a sourced year for it (**Telangana 2014**; **Jammu & Kashmir and Ladakh 2019**; **Dadra and
   Nagar Haveli and Daman and Diu 2020**); `null` for the other 32 units, whose present form the publisher's layer
   does not date — the geoBoundaries ADM1 layer reports 2011 for the whole country — so no single year applies.
-* **`districts`**: the Census 2011 district code (`0101`), its name and the Census state code (`01`). `district_code`
-  repeats `code` under the key `districts.json` rows use. The map's own rows carry no population, area or `since` —
-  those live in `districts.json`, which holds **today's** districts and resolves the map's 2011 codes through its
-  crosswalk; `null` always means "no data".
+* **`districts`**: the **640 Census-2011 districts** the map is cut on. `district_code` is the four-digit census code
+  (`0101`), `code` repeats it, `name` the census's own name, `state_code` the 2011 census state code (`01`; note that
+  the 2011 tables number undivided Andhra Pradesh `28` and undivided Jammu & Kashmir `01`), `since` the year the
+  district took its present form (`null` where the historical tables do not say), and `area_km2` the district's area
+  as computed from its census polygon.
+* **`population` and `population_2011` carry the same number on purpose.** Both are the Census of India's own 2011
+  count for that district. The map is cut on the 2011 boundaries and no post-2011 census exists to differ from it, so
+  the two keys are deliberately identical — this is not a bug, and a future census is what would make them differ.
+  The map's 640 districts add up to 1,210,854,977 people, which is the census's own national total, exactly.
 * **`district`**: the majority district of the hex's 7 sample points, and it lies in the hex's own state where the
   samples allow it. The far-north Ladakh and Jammu & Kashmir area the 2011 census could not enumerate belongs to no
   district; those hexes stay Indian land and borrow the district of their nearest mapped neighbour in the same state.
+  The **fourteen** districts the grid cannot resolve at all are placed on the hex at the centre of their own outline
+  (see `_world.placed_districts`); 588 of the 640 districts own at least one hex, and the other 52 own none because a
+  neighbouring district wins the sample points inside them.
 
 Cover ids (fixed): 0 none · 1 forest_deciduous · 2 forest_evergreen · 3 forest_mixed · 4 scrub (scrub & desert) ·
 5 grassland · 6 pasture · 7 cropland · 8 wetland · 9 urban · 10 barren · 11 ice.
@@ -116,9 +136,164 @@ China, ...) carry no cover.
 | `etopo` | `etopo` | NOAA National Centers for Environmental Information (via ERDDAP) | Public domain (U.S. Government work) |
 | `osm_vector_landuse`, `osm_vector_natural` | `osm_vector` | OpenStreetMap contributors, packaged by Geofabrik | Open Database License (ODbL) 1.0 |
 | `worldcover` | `worldcover` | European Space Agency (ESA) and the WorldCover consortium | CC BY 4.0 (ESA WorldCover 10m v200, 2021) |
+| `census_pca`, `census_pca_sub` | `census_pca`, `census_pca_sub` | Census of India | Government work |
 
 The OSM extract is written one interim per layer (`osm_vector_<layer>`, each holding its `(properties, geometry)`
 tuples under `features`), so a builder reads only the layers it needs.
+
+## districts.json
+
+One row per **current** Indian district — **767** of them — **column-oriented**. `world.json` remains on the 640
+Census-2011 polygons, so its district codes resolve through this file's required top-level `crosswalk.reverse` mapping
+rather than by row position.
+
+```jsonc
+{
+  "vintage": "2011 census; current district geography through 2024",
+  "fields": [{"key": "population", "label": "Population", "format": "int", "unit": "people", "higher_is": "neutral", "source": "census_pca_sub", "description": "..."}],
+  "columns": ["district_code", "name", "state", "state_code", "area_km2", "land_km2", "population", "population_2011", "density", "since", "crosswalk", "mr"],
+  "rows": [["0101", "Kupwara", "JK", "01", 2008.9, 2008.9, 870354, 870354, 433.25, null, null, null]],
+  "crosswalk": {
+    "rows": [{"current_code": "0101", "current_name": "Kupwara", "state_code": "01",
+              "sources_2011": ["0101"], "tehsils": [["01", "001", "0001"]], "approximate_tehsils": [],
+              "rule": null, "source": "Local Government Directory 2024 sub-districts (CC0); Census of India, basic population figures 2011"}],
+    "reverse": {"0101": ["0101"]},
+    "unplaced_tehsils": [], "merged_tehsils": [], "shared_tehsils": [], "rejected_tehsil_codes": []
+  }
+}
+```
+
+`rows[i][j]` is column `columns[j]`; `fields[j].key == columns[j]`.
+
+**Codes.** `district_code` is four digits. A district that continues a 2011 district keeps that district's Census-2011 map
+code, so the map's own codes keep resolving; a district created after 2011 takes the next free number in its state's
+namespace. The four states reorganised after 2011 — 36 Telangana, 37 Andhra Pradesh, 38 Ladakh, 39 Dadra & Nagar Haveli and
+Daman & Diu — number their districts from scratch in their own namespace, so no current code can ever be read as a
+different district's 2011 code. `state_code` is the **post-reorganisation** Census state code (the Local Government
+Directory's own); the 2011 tables number Andhra Pradesh 28 and undivided Jammu & Kashmir 01, and the joins are on the
+national district and sub-district codes, which do not change.
+
+**Population.** `population` is the **2011 census** population of the tehsils today's district contains: the sum of the
+Census's own 2011 sub-district populations, taken from the Local Government Directory's current membership. `null` when it
+cannot be assembled — never `0`. `population_2011` is the published 2011 population of the district's single 2011 source
+district, and `null` when it has no single source (a district carved out of several, or a district created after 2011).
+`density = population / area_km2`, or null. `since` is the year the unit took its present form, from the DataMeet
+historical tables, and `null` where they do not say so. `crosswalk` is the rule used to reconcile the district to the
+2011 map — `null` for an unchanged 2011 district, `"renamed from …"`, or `"created after 2011 from 2011 district …"` —
+and **`mr` is null everywhere**: this build has no metropolitan regions (see [cities.json](#citiesjson)).
+
+**Area.** `area_km2` is computed from the Census 2011 district boundary polygons with a spherical-area formula, **not**
+taken from a District Census Handbook. Where a 2011 district was split, its polygon's area is apportioned between today's
+districts in proportion to their mapped area, so the areas of today's districts still add up to the areas of the 640 map
+polygons. `land_km2` deliberately repeats that same number for the inherited table gate; it is not a second area
+measurement.
+
+### The crosswalk
+
+The crosswalk is **published twice**: as `data/interim/district_crosswalk.json` and as the `crosswalk` key of this file.
+It is data, not code, and it is what reconciles the 2011 map to today's districts.
+
+* **`rows`** — one row per current district (767): `current_code`, `current_name`, `state_code`, `sources_2011` (the
+  2011 map codes it inherits), `tehsils` (the 2011 sub-districts it contains, as `[state, district, sub-district]` code
+  triples), `approximate_tehsils` (the rows that hold only a *part* of an area-proportional tehsil), `rule` (how it was
+  reconciled: `null` for an unchanged 2011 district) and `source` (the publishers the row was built from).
+* **`reverse`** — every 2011 map code (all 640) mapped to the current districts that hold it. 138 of the 640 were split
+  and have more than one successor.
+* **`unplaced_tehsils`** — a tehsil no current district names. It is **empty** in this build: every tehsil is placed.
+* **`merged_tehsils`** — 8 tehsils that had to be merged into the district that kept its 2011 code.
+* **`shared_tehsils`** — 30 tehsils today's districts share. Each entry carries the tehsil's code and name, its
+  population, the districts that claim it, the **per-district shares** of its population, the number of claimants, the
+  `rule` (`"split by mapped area"` when the split is proportional to the area each district covers, or an exact split),
+  and whether it was approximate.
+* **`rejected_tehsil_codes`** — the cross-state join refusals: a sub-district whose code says one state and whose
+  geometry says another. They are published rather than dropped, so the join's refusals are visible.
+
+The gate validates normal row shape, formats, numeric ranges and city ids as before. Its former US-only requirement that
+rows equal `world.json` in the same order is replaced by the India rule: every 2011 district referenced by `world.json` has a
+reverse-crosswalk target in `districts.json`, and every reverse source is a real 2011 map district. That rule is one of the
+plan's cross-checks (`pipeline/build/crosschecks.py`), and it is exact.
+
+## states.json
+
+A list of **36 rows** — the 36 states and union territories, in the same order as `world.json` `states` — each with the
+same economic fields as a city (`population`, `employed`, `yields`, `jobs`, medians, `unemployment`, `rent_burden`,
+`gdp`, …) plus the fields India's publishers give:
+
+```jsonc
+{
+  "code": "IN-AN", "abbr": "AN", "name": "Andaman & Nicobar",
+  "population": 380581, "employed": 152535,
+  "yields": {"food": 15677, "production": 108843, "gold": 11668.93, "science": null, "culture": null},
+  "jobs": {"cultivators": 12997, "agricultural_labourers": 2680, "household_workers": 1390, "other_workers": 108843,
+           "marginal_cultivators": 3570, "marginal_agricultural_labourers": 2101, "marginal_household_workers": 2337,
+           "marginal_other_workers": 18617, "non_workers": 228046},
+  "median_income": null, "median_rent": null, "home_value": null, "unemployment": null, "rent_burden": null,
+  "gsdp": 11668.93, "gsdp_vintage": "MoSPI SDP 2025", "gsdp_financial_year": "2022-23",
+  "gdp": 11668.93, "gdp_year": 2023,
+  "per_capita": 306608,             // ₹ per person, the same year's output over the census's people
+  "sector_mix": null,               // no publisher splits a state's output by industry
+  "growth": null, "growth_years": null,   // no published population series → no rate, never 0
+  "ranks": {"food": 33, "production": 34, "gold": 33, "science": null, "culture": null},
+  "land": {"forest": 0.853, "crop": 0.02, "pasture": 0.0, "grass": 0.007, "shrub": 0.0, "wetland": 0.123, "developed": 0.0},
+  "energy": null,                   // Plan 3: no resource layer is built in this plan
+  "vintage": "2011 census; MoSPI SDP 2025",
+  "note": "No growth rate: the window this build uses is the census's own 2001-2011 decade, and MoSPI's state-wise table publishes no population series for it."
+}
+```
+
+* **`gsdp`**: MoSPI's gross state domestic product at current prices, in **rupees crore**, for the financial year
+  2022-23. **34 of the 36** units publish one; Lakshadweep (`LD`) and Dadra & Nagar Haveli and Daman & Diu (`DH`)
+  publish none, so their `gsdp` is **`null`** — never `0` — and the national total leaves them out and says so.
+* **`gdp`** is the same figure as `gsdp` (a state's output is its state domestic product); the nation has no separate
+  publisher's total, so `nation.json`'s `gdp` is the sum of these.
+* **`per_capita`**: the same year's output per person, in rupees — over the **2011 census**'s people, because India has
+  published no census since.
+* **`sector_mix` is `null` for every state.** No current official file carries the state-wise split of output by
+  industry, so the split is left empty rather than estimated.
+* **`growth` and `growth_years` are `null` for every state.** MoSPI publishes no population series, so the census's own
+  2001→2011 window has no published rate. A rate is never invented and never `0`.
+* **`land`**: land-cover shares as **0..1 fractions**: the mean of world.json `pct` over the state's cells
+  (`owner == index`) that have land-cover samples (`cover > 0`). Keys are world.json `pct` keys. `null` for a state
+  without such cells (Chandigarh, Lakshadweep and Dadra & Nagar Haveli and Daman & Diu own no hex).
+* **`ranks`**: rank among the 36 states, 1 = largest, for each yield key; `null` where the value is `null`.
+* **`energy`** is `null` in this build: no resource layer is built until Plan 3.
+
+## nation.json
+
+```jsonc
+{
+  "vintage": "2011 census · Census of India", "year": 2011,
+  "gdp_vintage": "MoSPI SDP 2025",
+  "nation": { /* the same economic shape as a city and a state */ },
+  "yields": [{"key": "food", "icon": "y-food", "emoji": "🌾", "label": "Food", "color": "#7fbf3f",
+              "unit": "workers|inr|institutions|people|usd", "description": "..."}],
+  "industries": {"A": "Agriculture, forestry and fishing", "B": "Mining and quarrying", "C": "Manufacturing", "...": "..."}
+}
+```
+
+* **`nation`**: `population` (1,210,854,977 — the census's own national total), `employed` (481,888,868), the five
+  `yields`, `jobs`, `unemployment` (the PLFS rate for India), `per_capita`, `gdp`, `gdp_year`, `growth`/`growth_years`
+  (null, as everywhere), the medians (null — India publishes no median household income, rent or house price in these
+  sources), `jobs_unit` and `jobs_note`.
+* **`vintage`** and **`year`**: the data's own vintage and the year it is of. India's
+  census is a fixed year with nothing to advance to, so `year` is 2011 and it is
+  never a turn — the top bar prints the vintage, not "Turn 2011".
+* **`unit`**: the measure a yield counts in. `workers` is a count of people, `usd`
+  dollars, `inr` rupees crore, `institutions` a count of universities, colleges and
+  schools, `people` a count of adherents.
+* **`industries`**: India's **NIC-2008 divisions** (`A`–`U`), the same job the US
+  build's ACS industry list does. The keys are the division codes, the values their
+  names.
+* **`nation.jobs`**: the employment breakdown — the Census of India's own worker
+  categories (counts) and, added to them, the PLFS NIC-2008 divisions, which the
+  survey publishes as **percentage shares** of usually working persons. `jobs_unit`
+  says which is which; a division with no sample is `null`, never `0`. Division `U`
+  is null in this build: the PLFS publishes no worker count for an industry and no
+  total anywhere in the report, so nothing was invented.
+* **`nation.growth`** and **`nation.growth_years`**: the one window the states
+  report, and the nation's rate over it. India has one census, so there is no
+  population series to grow along; with no window there is no rate — `null`, never a
+  zero.
 
 ## cities.json
 
@@ -126,12 +301,15 @@ tuples under `features`), so a builder reads only the layers it needs.
 agglomerations and 170 towns of 100,000 people and above, holding **264,745,519 people** — 70 % of the 377,106,125
 people the census counted as urban. They are the publisher's own list (the A-04 series, "Class I"), not every town in
 India and not every urban agglomeration: the census counted 4,041 statutory towns and 3,894 census towns, and
-everything below 100,000 people is not in this file. 459 of the 468 are placed on the map; the nine that OpenStreetMap
-has no place for are listed in the build's report, not drawn.
+everything below 100,000 people is not in this file. **459 of the 468 are drawn on the map** (292 urban agglomerations
+and 167 towns, 261,987,441 people); the nine the OpenStreetMap extract has no place for are dropped with a note and are
+listed by name in the build's report. The nine and the drawn 459 are exactly the Census's 468 — the plan's cross-checks
+reconcile them.
 
 **There is no metro layer.** The Census of India publishes no metropolitan-region table — its whole data catalogue
-holds no such table, and the urban agglomeration workbook carries no metropolitan column — so `metro` is `false`
-everywhere and `mr` is `null`. A grouping invented to fill a slot would be worse than no grouping.
+holds no such table, the urban agglomeration workbook carries no metropolitan column, the 29-MR report is unreachable, and
+a rule-based grouping gives 46, not 29 — so `metro` is `false` everywhere and `mr` is `null`. A grouping invented to
+fill a slot would be worse than no grouping. (The figure 393 cities, the plan's first draft, is not in this build.)
 
 A list sorted by population, descending:
 
@@ -193,78 +371,14 @@ interim. Where the two publishers spell the same city differently — `Greater M
 `Gurugram` — the **override table** in `pipeline/build/cities.py` (`POSITION_OVERRIDES`) says which OSM name to use; it
 is published with the data in the `_cities` interim, and it is the reason 57 cities are placed rather than matched. A
 city whose name matches nothing is placed at the centroid of its constituent towns, and a city with neither is dropped
-with a note. **No city is ever drawn at (0, 0).**
+with a note. **No city is ever drawn at (0, 0).** The `_cities` interim also records the dropped cities
+(`dropped: [{id, name}]`), so the gate can tell a city that was dropped on purpose from one that was forgotten.
 
 **Growth** (cities, states and `nation.nation`): `growth` and `growth_years` are **null** in this build. India has one
 census, 2011; no publisher publishes a city-level or state-level population series here, and the census's 2001 figures
 are not in this build, so there is no published rate to put in a window. A rate is never invented and never 0. The keys
-stay in the shape so the browser's panels do not have to special-case them.
-
-Currently every city, every state and the nation have a rate. `check` fails if a state or the nation has none while
-`growth_years` is set, if rows disagree on `growth_years`, or if it does not end at nation.json `year`.
-
-## states.json
-
-A list in the same order as world.json `states`, each with the same economic fields as a city (`population`, `employed`,
-`yields`, `jobs`, medians, `unemployment`, `rent_burden`, `gdp`, …) plus `fips`, `abbr`, `name`,
-`growth`/`growth_years` (as above), `ranks: {yieldKey: 1..49}` (1 = largest), and `label: {x, y, angle, size}` (null
-for a state without hexes, i.e. DC). `label` is an optional suggested anchor for the big state name: `angle` in degrees
-clockwise, `size` a suggested font height in map km, clamped to 14..110 km. The 14 km minimum can exceed very small
-states (RI, DE), so the frontend should still clamp or hide those labels. The frontend may compute its own.
-
-Also, per state:
-
-```jsonc
-"land": {"forest": 0.312, "crop": 0.204, "pasture": 0.051, "grass": 0.12, "shrub": 0.08, "wetland": 0.06,
-         "developed": 0.044},   // or null (no hexes, i.e. DC)
-"energy": {"unit": "MW", "total": 30530,
-           "by_type": {"nuclear": 3937, "hydro": 0, "coal_plant": 0, "gas_plant": 5100, "geothermal": 0,
-                       "pumped_storage": 0, "wind": 0, "solar": 7250, "battery": 4200},
-           "sites": {"nuclear": 1, "hydro": 0, "...": 0},
-           "note": "Only the mapped sites in resources.json ... not the state's total capacity."}
-```
-
-* **`land`**: land-cover shares as **0..1 fractions**: the mean of world.json `pct` over the state's cells
-  (`owner == index`) that have land-cover samples (`cover > 0`). Keys are world.json `pct` keys. `null` for a state
-  without such cells (DC).
-* **`energy`**: MW summed from resources.json items whose `cell` is in the state, for every resource type with unit
-  `MW` (all such types appear; `0` means no mapped site, a real zero for the map, not for the state). **It only counts
-  the mapped sites above each type's threshold** (e.g. gas plants ≥ 1,500 MW, wind ≥ 500 MW per hex; see the types'
-  `description`), so it is **not** the state's total generating capacity; `note` says so in plain words for the UI.
-  Items count in their resources.json `state`; a site EIA files once per state (Hoover Dam, AZ + NV) is one item
-  and counts in the state of its larger part. `sites` = number of mapped sites per type.
-  `energy` is `null` if resources.json was not built.
-
-## nation.json
-
-```jsonc
-{
-  "vintage": "2011 census · Census of India", "year": 2011,
-  "gdp_vintage": "MoSPI SDP 2025",
-  "nation": { /* same economic shape as a city */ },
-  "yields": [{"key": "food", "icon": "y-food", "emoji": "🌾", "label": "Food", "color": "#7fbf3f",
-              "unit": "workers|inr|institutions|people|usd", "description": "..."}],
-  "industries": {"A": "Agriculture, forestry and fishing"}
-}
-```
-
-* **`vintage`** and **`year`**: the data's own vintage and the year it is of. India's
-  census is a fixed year with nothing to advance to, so `year` is 2011 and it is
-  never a turn — the top bar prints the vintage, not "Turn 2011".
-* **`unit`**: the measure a yield counts in. `workers` is a count of people, `usd`
-  dollars, `inr` rupees crore, `institutions` a count of universities, colleges and
-  schools, `people` a count of adherents.
-* **`industries`**: India's **NIC-2008 divisions** (`A`–`U`), the same job the US
-  build's ACS industry list does. The keys are the division codes, the values their
-  names.
-* **`nation.jobs`**: the employment breakdown — the Census of India's own worker
-  categories (counts) and, added to them, the PLFS NIC-2008 divisions, which the
-  survey publishes as **percentage shares** of usually working persons. `jobs_unit`
-  says which is which; a division with no sample is `null`, never `0`.
-* **`nation.growth`** and **`nation.growth_years`**: the one window the states
-  report, and the nation's rate over it. India has one census, so there is no
-  population series to grow along; with no window there is no rate — `null`, never a
-  zero.
+stay in the shape so the browser's panels do not have to special-case them. The gate fails if rows disagree on
+`growth_years`, if a window does not end at nation.json `year`, or if a state or the nation has a window but no rate.
 
 ## lenses.json
 
@@ -272,161 +386,131 @@ Produced by `pipeline/build/lenses.py`.
 
 ```jsonc
 {
-  "vintage": "ACS 2024 5-year",
-  "groups": [{"id": "people", "name": "People"}, {"id": "prosperity", "name": "Prosperity"}, {"id": "knowledge", "name": "Knowledge"},
-             {"id": "life", "name": "Daily life"}, {"id": "land", "name": "Land"}],
+  "vintage": "2011 census; MoSPI SDP 2025; NITI National MPI 2023; NFHS-5 (2019-21)",
+  "groups": [{"id": "people", "name": "People"}, {"id": "prosperity", "name": "Prosperity"},
+             {"id": "knowledge", "name": "Knowledge"}, {"id": "life", "name": "Daily life"},
+             {"id": "faith", "name": "Faith"}, {"id": "land", "name": "Land"}],
   "lenses": [{
     "id": "density", "group": "people", "name": "Population", "icon": "l-people", "emoji": "👥",
     "unit": "people / km²", "format": "int|usd|pct|float|minutes|years",   // pct values are 0..1 fractions
-    "scale": "log|linear", "domain": [1, 2000],   // 2nd-98th percentile of the hex values, computed at build time "ramp": ["#..", "..."], "higher_is": "good|bad|neutral",
-    "source": "acs_5yr", "description": "...",
-    "values": [number|null],       // per cell; null on non-US cells
-    "note": "..."                  // optional: a short caveat the legend always shows (e.g. what a count does not measure)
+    "scale": "log|linear", "domain": [1.7, 1400],   // 2nd-98th percentile of the hex values, computed at build time
+    "ramp": ["#..", "..."], "higher_is": "good|bad|neutral",
+    "source": "census_pca", "description": "...",
+    "values": [number|null],       // per cell; null on non-Indian cells and where the lens has nothing to say
+    "note": "..."                  // required: the caveat the legend always shows
   }]
 }
 ```
 
 **Categorical lenses** (`"format": "category"`): each value is an integer index into `categories` (or null);
-`"categories": [{"id": "catholic", "name": "Catholic", "color": "#…", "description"?: "…"}]` (≥ 2), `ramp` = the
+`"categories": [{"id": "...", "name": "...", "color": "#…", "description"?: "…"}]` (≥ 2), `ramp` = the
 categories' colours in the same order, `"scale": "linear"`, `"domain": [0, n - 1]` (so the ramp stops land exactly on the
 colours). The legend shows swatches (click one to show only it) and tooltips show the category name. `check` enforces all
 of this.
 
-**District lenses from the Religion Census, CDC PLACES, FEMA and ACS veterans** (ids are a contract with the frontend, which may link to them):
+**The 11 lenses this build ships:**
 
-| id | group | format | values | note (legend caveat) |
+| id | group | format / unit | source | what it is |
 |---|---|---|---|---|
-| `faith` | `faith` (group "Faith") | `float`, unit `adherents per 100 residents`, domain clamped to `[0, 100]` | 2020 U.S. Religion Census adherents ÷ 2020 population × 100 (compute it; do not trust the RATE columns), per district spread to hexes like the other district lenses. Can exceed 100 (adherents are counted where the congregation is) | required: counts congregations' adherents where they worship, not residents' beliefs; about half of Americans are counted; some traditions (notably historically Black churches) are under-reported; 2020 data |
-| `faith_tradition` | `faith` | `category`: `evangelical`, `mainline`, `black_protestant`, `catholic`, `orthodox`, `lds`, `other` (Latter-day Saints split out of ARDA's "Other") | the district's largest tradition by adherents; null where no adherents were reported | same caveat |
-| `amenities` | `life` | `float`, unit `index`, `higher_is: good` | 100 − 10 × mean z-score of the CDC PLACES age-adjusted shares of frequent mental distress, depression, fair/poor health and no leisure-time activity (state the exact recipe in `description`); null where PLACES has no BRFSS core data (all of KY and PA in the 2025 release): never imputed | required: model-based estimates, not a happiness survey |
-| `disasters` | `hazards` (group "Hazards") | `int`, unit `declarations` | distinct FEMA major-disaster (DR) declarations naming the district since 2000 (Biological/COVID excluded; deduplicated by disaster number) | required: a declaration is an administrative act, not a measure of damage |
-| `veterans` | `people` | `pct` (0..1) | ACS 5-year `B21001_002 / B21001_001` (veterans among civilian adults 18+) | |
+| `density` | people | `int`, people / km² | `census_pca` | the census's own 2011 count, spread over the hexes that sample each district; the population is conserved |
+| `literacy` | knowledge | `pct` (0..1) | `census_pca` | the census's literacy rate: the share of people aged 7 and over who can read and write a simple sentence |
+| `sex_ratio` | people | `int`, females per 1,000 males | `census_pca` | the census's own sex ratio |
+| `urbanisation` | people | `pct` (0..1) | `census_pca` | the share of the district's people living in urban areas |
+| `per_capita` | prosperity | `int`, ₹ per person | `mospi_gsdp` | the state's per-capita income — **a state-level measure**: it colours the states, and a district reads null |
+| `poverty` | prosperity | `pct` (0..1) | `niti_sdg` | NITI's multidimensional poverty index — **state-level**: a district reads null |
+| `faith` | faith | `float`, residents in the largest religious community per 100 | `census_religion` | the largest community's share, from table C-01 — **state-level**: a district reads null |
+| `faith_tradition` | faith | `category` | `census_religion` | the largest religious community — **state-level**: a district reads null |
+| `health` | life | `float`, index (100 = the average district) | `nfhs5` | NFHS-5's own health index |
+| `electricity` | life | `pct` (0..1) | `nfhs5` | the share of the population living in a household with electricity |
+| `landcover` | land | `category` | `worldcover` | the land-cover class of the hex |
 
-Connecticut: the map's districts are the 2022 planning regions (`09110`…`09190`). Sources on the 8 legacy districts (USRC,
-FEMA) need an overlap crosswalk, or CT stays null and the lens `note`/`description` says so.
+**State-level lenses.** `per_capita`, `poverty`, `faith` and `faith_tradition` are published for states and union
+territories, not for districts: they colour the states, and a district reads `null` with the lens's caveat. A state's
+figure is never spread over a district, and a state the publisher leaves out is never given a neighbour's figure. NITI's
+SDG score would be the fifth such lens (see below).
 
-**As built** (`pipeline/build/lenses.py` `community_lenses`, appended after the land lenses so the
-existing lenses keep their array positions; every district value is spread to hexes with the same population weights as
-the other district lenses, and the district formulas are shared with districts.json):
+**Four lenses are not built**, because no machine-readable file for them was found; the Almanac names each one and why:
+`sdg_score` (NITI's SDG India Index 2023-24 is published as 356 page images with no text layer, and NITI publishes no
+machine-readable score file), `unemployment` (the PLFS publishes the rate for India and for each state, but this build
+carries India's figure only, and a national figure is never spread over the map), `disasters` (no reachable NDMA or SDMA
+list of disaster declarations by district) and `broadband` (no reachable TRAI or BharatNet file of broadband subscriptions
+by state).
 
-* `faith` (source `usrc_2020`): district `adherents / POP2020 × 100` (1 decimal); hex = population-weighted mean;
-  `domain` fixed `[0, 100]` (no percentile note); districts can exceed 100 (max ≈ 450). **CT is null** (USRC's 8 old
-  districts are not apportioned: no town-level adherent counts exist), as are the two districts with a blank total.
-* `faith_tradition` (`usrc_2020`): categories in this order `evangelical, mainline, black_protestant, catholic, orthodox,
-  lds, other` (each `{id, name, color, description}`; `other` = ARDA "Other" minus Latter-day Saints). Hex value = the
-  tradition with the most adherents after summing each district's adherents × the share of the district in the hex; null
-  where none were reported. Icon `l-faith-tradition`, name "Largest tradition".
-* `amenities` (`cdc_places`), **named "Wellbeing"** (the id stays `amenities` for URLs and icons; the description says
-  it stands in for the strategy-game Amenities): `100 − 10 × mean(z)` over `mhlth, depression, ghlth, lpa` (`_adjprev`), z against the
-  unweighted mean ± SD of all mapped districts that have all four (the values are printed in `description`); unit
-  `index (100 = average district)`, 1 decimal. Null for KY, PA (and Loving District, TX). PLACES already uses CT planning
-  regions.
-* `disasters` (`fema_declarations`): hex = population-weighted mean of the district counts **rounded to a whole number**
-  (`format: int`); no nulls (0 = no declaration, a real zero). CT regions count a disaster declared for any old district
-  they overlap (Census town crosswalk `ct_cou_to_cousub_crosswalk.xlsx`).
-* `veterans` (`acs_5yr`): pct, 4 decimals; no `note`.
-* Icons (fall back to the emoji until `web/js/icons.js` has them): `l-faith` 🕍, `l-faith-tradition` ⛪, `l-amenities` 🎭,
-  `l-disasters` 🌪️, `l-veterans` 🎖️. Groups `faith` and `hazards` sit between `life` and `land`.
-* `lenses.py` defines `check(web_dir)` (presence, required notes, faith domain, a short coverage summary).
+**Four lenses were dropped** rather than relabelled, because India has no equivalent at the same granularity:
+`degrees` (no count of degrees; the literacy lens covers the education the census counted), `veterans` (India keeps no
+register of veterans), `amenities` (no CDC PLACES equivalent; the poverty and health lenses replace it) and `income`
+(the ACS income lens is dropped; NITI's per-capita income replaces it as `per_capita`, with a different definition).
 
-## resources.json
+## sources.json
 
-```jsonc
-{
-  "types": [{"id": "nuclear", "name": "Nuclear plant", "category": "energy|mineral|agri",
-             "emoji": "☢️", "icon": "r-nuclear", "color": "#e8d44d",
-             "unit": "MW", "description": "...", "source": "eia_860m"}],
-  "items": [{"type": "nuclear", "name": "Palo Verde", "x": 1234.5, "y": 2345.6, "cell": 4321,
-             "value": 3937, "detail": "3 units, Arizona Public Service"}]
-}
-```
+A list of `{id, title, publisher, homepage, license, description, used_for, vintage, files: [{file, url, retrieved, sha256, bytes}]}`.
+`files` lists only files the latest `process()` used (`_files`), or every manifest entry if the source didn't say. A file
+saved by `download_prefix()` has a `partial` note in the manifest, and its `sha256`/`bytes` describe the saved part.
 
-Each item also has `"state": "AZ"` (the state the source files the site under, e.g. EIA's plant state; for oil/gas
-play hexes, or when that state is not on the map, the state owning its `cell`; a border site such as Vogtle, GA, can sit
-in a hex another state owns) and `"mr": "38060"` (the id of the
-cities.json city whose member districts contain the district at the cell's centre, `world.district[cell]`, or `null`).
+**The rule: a source is cited if and only if it fed a file this build ships.** The shipped files are the ones in
+`web/data/`; the sources behind them come out of the builders' own `REQUIRES` graph. A source nobody reads cannot appear,
+and a requirement that resolves to nothing is reported rather than dropped. This build cites **17** sources:
 
-Items are the meaningful sites only (thresholds are documented in each type's `description`). The frontend draws at most
-one icon per cell at low zoom (the highest-ranked type wins) and may show more when zoomed in.
+| id | publisher | licence |
+|---|---|---|
+| `india_boundaries` | geoBoundaries (geoLab, William & Mary), for the DataMeet India community | CC BY 2.5 IN |
+| `india_districts` | Census of India, via the DataMeet India community | Government work (Census of India), redistributed openly by DataMeet |
+| `lgd_subdistricts` | Ministry of Panchayati Raj, Local Government Directory, redistributed by DataMeet | CC0 — a Government work |
+| `census_pca` | Census of India | Government work |
+| `census_pca_sub` | Census of India | Government work |
+| `census_ua` | Census of India | Government work |
+| `census_religion` | Census of India | Government work |
+| `district_changes` | DataMeet India community | CC BY 4.0 (DataMeet) |
+| `mospi_gsdp` | Ministry of Statistics and Programme Implementation (MoSPI) | Government work |
+| `plfs` | Ministry of Statistics and Programme Implementation (MoSPI) | Government work |
+| `aishe` | Ministry of Education / MHRD | Government work |
+| `niti_sdg` | NITI Aayog | Government work |
+| `nfhs5` | International Institute for Population Sciences (IIPS) | Government work |
+| `etopo` | NOAA National Centers for Environmental Information (via ERDDAP) | Public domain |
+| `natural_earth` | Natural Earth | Public domain |
+| `osm_vector` | OpenStreetMap contributors, packaged by Geofabrik | ODbL 1.0 |
+| `worldcover` | European Space Agency (ESA) and the WorldCover consortium | CC BY 4.0 |
 
-```jsonc
-"summary": {
-  "note": "Totals of the mapped sites only (each type's threshold applies) ...",
-  "national": {"nuclear": {"count": 54, "value": 96952, "unit": "MW"}, "oil": {"count": 120, "value": null, "unit": "km² play area"}},
-  "states":   {"AZ": {"nuclear": {"count": 1, "value": 3937, "unit": "MW"}, "...": {}}}   // only types present
-}
-```
+**Credit IIPS, not the account that hosts the copy.** The NFHS-5 tables are published by the International Institute for
+Population Sciences; where a copy is hosted elsewhere, the credit is still IIPS'.
 
-`summary.national` has every type in `types`; `summary.states` has, per state abbr with at least one item, the types
-present there. `value` is the sum of the items' `value` (nulls skipped), or `null` for a type whose values are not
-additive: oil and gas items each carry their whole play's area, so summing them is meaningless.
+## What this build does not have, and says so
 
-## districts.json
+Every gap below is stated in the Almanac, and where it affects a number, in that number's legend caveat.
 
-One row per **current** Indian district — 767 of them — **column-oriented**. `world.json` remains on the 640 Census-2011
-polygons, so its district codes resolve through this file's required top-level `crosswalk.reverse` mapping rather than by
-row position.
-
-```jsonc
-{
-  "vintage": "2011 census; current district geography through 2024",
-  "fields": [{"key": "population", "label": "Population", "format": "int", "unit": "people", "higher_is": "neutral", "source": "census_pca_sub", "description": "..."}],
-  "columns": ["district_code", "name", "state", "state_code", "area_km2", "land_km2", "population", "population_2011", "density", "since", "crosswalk", "mr"],
-  "rows": [["0101", "Kupwara", "JK", "01", 2379.4, 2379.4, 870354, 870354, 365.8, null, null, null]],
-  "crosswalk": {"rows": [{"current_code": "0101", "current_name": "Kupwara", "state_code": "01", "sources_2011": ["0101"], "tehsils": [["01", "001", "0001"]], "rule": null, "source": "Local Government Directory 2024 sub-districts (CC0); Census of India, basic population figures 2011"}],
-                "reverse": {"0101": ["0101"]},
-                "unplaced_tehsils": [], "merged_tehsils": [], "shared_tehsils": []}
-}
-```
-
-`rows[i][j]` is column `columns[j]`; `fields[j].key == columns[j]`.
-
-**Codes.** `district_code` is four digits. A district that continues a 2011 district keeps that district's Census-2011 map
-code, so the map's own codes keep resolving; a district created after 2011 takes the next free number in its state's
-namespace. The four states reorganised after 2011 — 36 Telangana, 37 Andhra Pradesh, 38 Ladakh, 39 Dadra & Nagar Haveli and
-Daman & Diu — number their districts from scratch in their own namespace, so no current code can ever be read as a
-different district's 2011 code. `state_code` is the **post-reorganisation** Census state code (the Local Government
-Directory's own); the 2011 tables number Andhra Pradesh 28 and undivided Jammu & Kashmir 01, and the joins are on the
-national district and sub-district codes, which do not change.
-
-**Population.** `population` is the **2011 census** population of the tehsils today's district contains: the sum of the
-Census's own 2011 sub-district populations, taken from the Local Government Directory's current membership. `null` when it
-cannot be assembled — never `0`. `population_2011` is the published 2011 population of the district's single 2011 source
-district, and `null` when it has no single source (a district carved out of several). `density = population / area_km2`, or
-null. `since` is the year the unit took its present form, from the DataMeet historical tables, and `null` where they do not
-say so. `crosswalk` is the rule used to reconcile the district to the 2011 map — `null` for an unchanged 2011 district,
-`"renamed from …"`, or `"created after 2011 from 2011 district …"` — and `mr` remains null until the metropolitan-region build.
-
-**Area.** `area_km2` is computed from the Census 2011 district boundary polygons with a spherical-area formula, **not**
-taken from a District Census Handbook. Where a 2011 district was split, its polygon's area is apportioned between today's
-districts in proportion to their mapped area, so the areas of today's districts still add up to the areas of the 640 map
-polygons. `land_km2` deliberately repeats that same number for the inherited table gate; it is not a second area
-measurement.
-
-**The crosswalk.** `crosswalk.rows` holds one row per current district: its code and name, the 2011 map codes it inherits
-(`sources_2011`), the 2011 tehsils it contains (`tehsils`, as `[state, district, sub-district]` code triples), the rule
-used, and the source. `crosswalk.reverse` maps every 2011 map district to the current districts that hold it; 138 of the
-640 2011 districts were split and have more than one successor. `crosswalk.unplaced_tehsils`, `merged_tehsils` and
-`shared_tehsils` are the reconciliation's own exceptions, published so the Almanac can print them: a tehsil that no current
-district names, one that had to be merged into the district that kept its 2011 code, and one that today's districts share.
-
-The gate validates normal row shape, formats, numeric ranges and city ids as before. Its former US-only requirement that
-rows equal `world.json` in the same order is replaced by the India rule: every 2011 district referenced by `world.json` has a
-reverse-crosswalk target in `districts.json`, and every reverse source is a real 2011 map district.
+1. **The census is 2011.** India has published one census and no newer one, so every demographic figure is the 2011
+   count and is labelled `2011 census`. There is no population growth anywhere: `growth` and `growth_years` are null
+   for every city, every state and the nation.
+2. **No district GDP, and no city output.** India publishes no district-level domestic product, so a district's gold is
+   null; no publisher publishes a city's output either, so a city's `gdp` is null. Nothing is estimated.
+3. **No Military advisor, and there will not be one.** There is no public Indian equivalent of the US MIRTA
+   installation file, and shipping a hollow layer would misrepresent the data. The advisor is absent and the Almanac
+   says why.
+4. **The cities are the Census's Class-I entities.** 468 urban agglomerations and towns holding 70 % of India's urban
+   population; 459 of them are drawn, and the nine the OSM extract cannot place are dropped with a note. They are not
+   "393 cities", and they are not every town in India.
+5. **No metro layer.** The census publishes no metropolitan-region table, so `metro` is false and `mr` is null.
+6. **`sector_mix` is null for every state.** No current official file carries the state-wise split of output by
+   industry.
+7. **Four lenses are absent and four were dropped** — see [lenses.json](#lensesjson).
+8. **No roads, rail, ports, airports, power plants, wonders or trade routes are drawn.** They are in the OSM interim,
+   but nothing draws them yet: that is Plan 3.
 
 ## Optional map-layer files
 
 Every file below is **optional**: the app and `check` work without it, and each owning builder validates its own file with
-a `check(web_dir)` (see Pipeline conventions). Shared rules:
+a `check(web_dir)` (see Pipeline conventions). **None of them is built in this plan** — the sources they read are the
+retired US ones — so what follows is the *inherited `usaciv` contract*, kept as the shape the Indian file has to take.
+Where a field name, a unit or an agency is American, that is what Plan 3 replaces. Shared rules:
 
 * Top level always has `"version": 1`, `"vintage"` (a human string, or `{part: string}`), and `"sources": [source ids]`
   (sources.json ids, so the Almanac can cite them).
 * `cell` = a world.json cell index (pointy-top odd-r, `row * cols + col`); a site's `cell` is an Indian land cell
   (`owner >= 0`) unless stated. `x`, `y` = map km. `district` = the Census 2011 district code (four digits) from
   world.json `districts` (or null), `mr` = a cities.json `id` (or null), `state` = the unit's two-letter code (`abbr`).
-* Money is **US dollars** (not thousands or millions) unless the key says otherwise (`_musd`); shares are 0..1 fractions;
-  `null` = unknown, never `0`. A value that is a **lower bound** (suppressed parts left out) says so (`lower_bound: true`
-  or a `suppressed` count).
+* Money is **US dollars** in the inherited contracts (not thousands or millions) unless the key says otherwise
+  (`_musd`); shares are 0..1 fractions; `null` = unknown, never `0`. A value that is a **lower bound** (suppressed parts
+  left out) says so (`lower_bound: true` or a `suppressed` count).
 * Rules that pick things (districts, wonders, routes) are published inside the file as text (`rule` / `rules`) so the UI
   and the Almanac can quote them.
 * **Loading** (browser): `infrastructure`, `military`, `wonders`, `trade` load eagerly right after the first frame (keep
@@ -434,405 +518,70 @@ a `check(web_dir)` (see Pipeline conventions). Shared rules:
 
 ### citizens.json (lazy)
 
-Per metro, the citizen mix for the City View's person icons, from ACS 1-year (`acs_1yr`), built by
-`pipeline/build/citizens.py`. Figures are computed in the pipeline with **largest-remainder rounding** (each row's
-figures sum exactly to its `figures` count), so the frontend only draws icons. About 950 kB: load on demand.
-
-```jsonc
-{
-  "version": 1, "vintage": "ACS 2025 1-year", "year": 2025, "sources": ["acs_1yr"],
-  "figures": {"workforce": 20, "age": 10, "commute": 10},   // icons per row (education/nativity have no figures)
-  "rows": {"workforce": "Employed civilians 16+ by occupation", "age": "…", "commute": "…", "education": "…", "nativity": "…"},
-  "groups": {   // the categories of each row, in display order
-    "workforce": [{"key": "executive", "label": "Executives & managers", "icon": "c-executive",
-                   "lines": "C24010 004 (male lines; female = male + 36)"},
-                  {"key": "engineer"}, {"key": "scholar"}, {"key": "healer"}, {"key": "service"}, {"key": "clerk"},
-                  {"key": "farmer"}, {"key": "builder"}, {"key": "maker"}],
-    "age": [{"key": "child"}, {"key": "young"}, {"key": "midlife"}, {"key": "elder"}],
-    "commute": [{"key": "drove_alone"}, {"key": "carpool"}, {"key": "transit"}, {"key": "walk"}, {"key": "other"}, {"key": "home"}],
-    "education": [{"key": "less_than_hs"}, {"key": "high_school"}, {"key": "some_college"}, {"key": "bachelors"}, {"key": "graduate"}],
-    "nativity": [{"key": "born_in_state"}, {"key": "other_state"}, {"key": "native_abroad"}, {"key": "foreign_born"}]
-  },   // every entry has "label", "lines" and a suggested "icon" id (c-*; not yet in icons.js: fall back to a person)
-  "rule": {"specialist_high": 1.5, "specialist_low": 0.67, "min_share": 0.01, "max_high": 4, "max_low": 2, "text": "…"},
-  "national": { /* a row for the US (geos 0100000US); "specialists": [] and no "reliable" */ },
-  "cities": {"41940": { /* a row */ }}   // every cities.json id; a city absent from all five tables → null
-}
-// a row:
-{
-  "workforce": {"total": 1056000, "counts": {"executive": 211000, …}, "shares": {"executive": 0.2, …},
-                "figures": {"executive": 4, …}} | null,      // null when Census left the MR out of C24010
-  "age": {"total": …, "counts": {…}, "shares": {…}, "figures": {…}, "median": 38.4 /* B01002_001, or null */} | null,
-  "commute": {"total": …, "counts": {…}, "shares": {…}, "figures": {…}} | null,   // workers 16+ (C08301_001)
-  "education": {"total": …, "counts": {…}, "shares": {…}, "bachelors_plus": 0.57} | null,  // adults 25+
-  "nativity": {"total": …, "counts": {…}, "shares": {…}, "foreign_born": 0.42, "born_in_state": 0.31} | null,
-  "specialists": [{"row": "workforce", "key": "engineer", "share": 0.26, "national": 0.074, "ratio": 3.5}],
-  "reliable": true   // false for micropolitan areas (1-year margins of error are large there; the UI greys them)
-}
-```
-
-* `counts` are whole people (rounded estimates); `shares` = count ÷ `total`, 3 decimals; every category of a row is
-  present (a category can be 0). A row is null when Census left the MR out of that table (2025: 15 cities have no
-  C24010 row, 10 no C08301 row) — never zeros.
-* `specialists`: categories of any row whose share is ≥ 1.5× (up to 4, strongest first) or ≤ 0.67× (up to 2,
-  strongest first) the national share; categories under 1% both in the city and nationally are skipped as noise.
-  Ratios are computed from unrounded shares. Use them for the up/down chevrons and the "great person" call-out.
-
-Category → lines (C24010 male line, female = +36): executive 004; engineer 007; scholar 011; healer 016 + 020; service
-019 − 020; clerk 027; farmer 031; builder 030 − 031; maker 034 (they sum to `C24010_001`). Age (B01001 male, female = +24):
-child 003-006, young 007-012, midlife 013-019, elder 020-025. Commute (C08301): drove_alone 003, carpool 004, transit 008,
-walk 009, other 010, home 011 (shares of workers, not of all people). Education (C15003): less_than_hs 002-009,
-high_school 010-011, some_college 012-014, bachelors 015, graduate 016-018. Nativity (B05002): born_in_state 003,
-other_state 004, native_abroad 002 − 003 − 004, foreign_born 013. All five sums were verified to equal each table's
-total line on the national row. Labels are plain words (original names; no game's unit names).
+Per city, the citizen mix for the City View's person icons, from a household-survey table. Figures are computed in the
+pipeline with **largest-remainder rounding** (each row's figures sum exactly to its `figures` count), so the frontend
+only draws icons. The US build reads the ACS 1-year (`acs_1yr`); India's would read the census's own worker categories
+and the PLFS. The shape is unchanged: `{version, vintage, year, sources, figures: {row: count}, rows: {row: label},
+groups: {row: [{key, label, icon, lines}]}, rule: {…}, national: {…}, cities: {id: {…}}}`.
 
 ### city_sectors.json (lazy)
 
-Real industry specialisation from BLS QCEW annual averages (`bls_qcew`, ~40 industry slices), as strategy-game
-districts, built by `pipeline/build/city_sectors.py`. 2025 QCEW publishes metros as totals only, so **metro values are
-sums of member districts** (cities.json `districts`), and LQ = (metro jobs in the district's NAICS ÷ metro total covered
-jobs) ÷ (the same US ratio). The total is QCEW industry 10, all ownerships. About 670 kB: load on demand.
-
-```jsonc
-{
-  "version": 1, "vintage": "BLS QCEW 2025 annual averages", "year": 2025, "sources": ["bls_qcew", "ipeds"],
-  "rule": {"min_lq": 1.25, "min_jobs": 1000, "min_share": 0.01, "specialty_lq": 3.0, "specialty_jobs": 5000, "specialty_share": 0.005, "max_per_city": 5,
-           "harbor_needs_water": true, "badge_lq": 6.0, "badge_share": 0.03, "college_share": 0.15, "text": "…(quote this in the UI)…", "county_note": "…"},
-  "catalog": [{
-    "id": "campus", "name": "Campus", "icon": "d-campus", "color": "#4a7bd0",
-    "naics": ["5417", "6113", "5415", "5132", "5182"],   // codes summed for the district's score
-    "own": [1, 2, 3, 5],                                  // QCEW ownership codes summed
-    "sub": {"5417": "Research labs", "6113": "Universities", "5132": "Software", …},  // the listed specialities
-    "badge": {"id": "scientific", "label": "Knowledge city", "labels": {"6113": "College town", "5132": "Tech city", …}},
-    "description": "…", "caveat": null        // e.g. encampment: "Civilian defense staff only; …"
-  }],
-  "industries": {"3344": {"title": "Semiconductor and other electronic component manufacturing", "us_emp": 380000}},
-  "national": {"emp": 155732363, "avg_pay": 76000},
-  "cities": {"41940": {
-    "emp": 1180000, "avg_pay": 152000, "districts": [2, 2],      // [districts with a disclosed total, member districts]
-    "top": [{"naics": "3344", "emp": 45000, "lq": 15.1, "avg_pay": 251000, "oty_pct": 0.021,
-             "suppressed": 0, "lower_bound": false}],           // up to 8 fetched industries by LQ (≥ 1,000 jobs,
-                                                                // all ownerships; the 2-digit 31_33/52/22 excluded)
-    "districts": [{"id": "campus", "lq": 2.82, "emp": 157377, "share": 0.133, "avg_pay": 190000,
-                   "sub": "5415", "sub_lq": 4.66, "sub_emp": 60000,  // strongest speciality (null if none ≥ 1,000 jobs, LQ > 1)
-                   "sub_lower_bound": false,  // the speciality's own value is a lower bound (show ≥)
-                   "via": "broad",            // "broad" (the district passes) | "specialty" (only a speciality does)
-                   "strength": 101000,        // jobs above the national norm, emp − emp/LQ: the ranking key
-                   "suppressed": 2, "lower_bound": true}],   // passing the rule, strongest first, ≤ 5
-    "badge": {"id": "scientific", "label": "Tech city", "district": "campus", "basis": "qcew",
-              "text": "Computer services: 4.7× the national share of jobs"}  // "≥4.7×" when a lower bound;
-                                                    // "Seat of government"/"Capital city" only for capital metros
-           | {"id": "scientific", "label": "College town", "district": "campus", "basis": "ipeds", "withheld": true,
-              "text": "Pennsylvania State University: R1 research university enrolment equal to 34% …"}
-           | null
-  } | null},                                                    // null: no member district has QCEW data
-  "districts": {"06085": {"emp": 1100000, "districts": [["campus", 2.9, 150000]]}}  // [id, lq, emp], same rule
-}                                                               // (no Harbor water test), every district with a total
-```
-
-Districts (fixed ids, in this order; NAICS 2022):
-
-| id | name | summed NAICS (own) | specialities (`sub`) | badge id |
-|---|---|---|---|---|
-| campus | Campus | 5417, 6113, 5415, 5132, 5182 (all) | research labs, universities, software, computer services, data hosting | scientific |
-| commercial_hub | Commercial hub | 52 (all) | 5231 securities, 524 insurance | commercial |
-| industrial_zone | Industrial zone | 31-33, 211, 2121 (all) | 3361 autos, 3344 chips, 3254 pharma, 3241 refining, 331 metals, 211 oil & gas, 2121 coal | industrial |
-| harbor | Harbor | 483, 4883 (all) | shipping lines, port services | maritime |
-| theater_square | Theater square | 711, 512, 516 (all) | arts & sports, film, broadcasting | cultural |
-| entertainment_complex | Entertainment complex | 713, 721 (all) | 7132 casinos, 713 amusement, 721 hotels | entertainment |
-| aerodrome | Aerodrome | 481, 4881, 3364 (all) | airlines, airport services, aerospace | aviation |
-| government_plaza | Government plaza | 921-927 (federal, state) | offices, courts/police/prisons, benefits, economic agencies, 927 space | governmental |
-| encampment | Encampment | 928110 (federal, state) | defense civilians | militaristic |
-| aqueduct | Aqueduct & dam | 22 (all) | 2211 power, 2213 water | utility |
-
-* **Rule** (also in `rule.text`): a district appears when its summed LQ ≥ 1.25 and it has ≥ 1,000 jobs or ≥ 1% of the
-  metro's jobs (`via: "broad"`), or when one of its specialities has LQ ≥ 3 with ≥ 1,000 jobs (`via: "specialty"`, e.g.
-  Houston's oil and gas inside an average-sized Industrial zone: `lq` is then below 1.25). Districts are ranked by
-  `strength` (jobs above the national norm, the larger of the district's and its qualifying speciality's), so a small,
-  extreme speciality does not outrank what most of a city does; up to 5. Harbor needs a footprint hex that is water or
-  next to water, or that a world.json river crosses.
-* **Badge** = the strongest district's `badge`, unless a listed district has LQ ≥ `badge_lq` (6) and ≥ `badge_share`
-  (3%) of the metro's jobs, in which case the strongest such district (Huntsville, Alamogordo: Military town). So
-  `badge.district` is one of the city's `districts`, not always the first. The label is the speciality's nickname
-  (`labels[sub]`) when that speciality has LQ ≥ 3, else the district's generic nickname — one vocabulary of nicknames:
-  Knowledge city, Finance city, Factory town, Port city, Arts city, Resort city, Air hub, Government town, Military
-  town, Utility town. A Government plaza in the national capital (cities.json `capital`) is "Capital city".
-  `basis: "ipeds"`: when no Campus district passes because BLS withheld some of a member district's Campus rows, and R1
-  universities' IPEDS 12-month enrolment is ≥ `college_share` (15%) of the metro's population, the badge is
-  "College town" (`district: "campus"`, `withheld: true`; the campus is *not* in `districts`; State College, Ithaca,
-  Champaign, Ames …). null when no district passes and no such rule applies ("diversified").
-* Suppressed district rows (`disclosure_code` N, published as 0) are left out of the sums: `suppressed` = how many member
-  districts had a withheld part of that value, `lower_bound` = suppressed > 0 (the UI shows "≥"). A value with no
-  disclosed district at all is null, never 0. Big single employers are often withheld (e.g. the University of Michigan in
-  Ann Arbor, Penn State), so Campus undercounts some college towns.
-* Encampment here is QCEW NAICS 928110 (civilian DoD staff and state Guard employees). Uniformed troops come from
-  military.json `cities`: the City View shows an Encampment when either file has one, with military.json's tier label.
-* QCEW leaves out the self-employed, most farm workers, railroads and uniformed military; jobs are counted where the
-  employer's establishment is, not where workers live.
+Real industry specialisation as strategy-game districts. The US build reads BLS QCEW (`bls_qcew`) and IPEDS (`ipeds`);
+India publishes no file of industry districts for its cities, so the City View draws no badge — the field stays in the
+shape so the browser does not have to special-case it. The shape is unchanged: `{version, vintage, year, sources, rule,
+catalog: [{id, name, icon, color, naics, own, sub, badge, description, caveat}], industries: {code: {title, us_emp}},
+national: {emp, avg_pay}, cities: {id: {emp, avg_pay, districts, top, badge} | null}, districts: {id: {emp, districts}}}`.
 
 ### infrastructure.json (eager)
 
-Tile improvements: roads and rail rasterised onto hex links (no polylines), plus ports and airports as sites. Built by
-`pipeline/build/infrastructure.py` from `natural_earth_roads` (NE 1:10m roads + railroads, pinned v5.1.2), `usace_ports`
-and `faa_airports` (both in `pipeline/sources/transport_hubs.py`). About 200 kB.
+Roads, rail, ports, airports and restricted ground, drawn as map layers rather than statistics. The US build reads the
+OSM extract, USACE, FAA and federal range files; India's would read the OSM extract alone. The shape is unchanged:
+`{version, vintage, sources, roads: {links: [{a, b, class, name}], …}, rail: {links: …}, ports: [{name, x, y, cell,
+enplanements, cargo_lbs}], airports: [{name, x, y, cell, hub, enplanements, cargo_lbs}], restricted: [{name, x, y, cell,
+area_km2, kind}]}`.
 
-The roads and the rail are India's, from the OpenStreetMap extract Plan 1 downloaded (Geofabrik free shapefiles, January
-2021). The Natural Earth source named above is the US release and is retired — its road filter selects `sov_a3 == USA`,
-so it yields no road in the India window — and Plan 3 rewrites the reader around the OSM layers; until then the `sources`
-list below still names it.
+**Road classes** (fixed ids, published here and priced by `trade.py`):
 
 ```jsonc
-{
-  "version": 1,
-  "vintage": {"roads": "Natural Earth v5.1.2 (1:10m)", "rail": "…", "ports": "USACE principal ports, CY2023 tonnage",
-              "airports": "FAA CY2025 enplanements, CY2025 all-cargo"},
-  "sources": ["natural_earth_roads", "usace_ports", "faa_airports"],
-  "rules": {"roads": "…", "rail": "…", "ports": "…", "airports": "…"},   // selection rules, quotable in the UI
-  "road_classes": [{"id": "interstate", "name": "National highway"}, {"id": "major", "name": "Major highway"}],
-  "rail_tiers": [{"id": "main", "name": "Main line"}, {"id": "secondary", "name": "Secondary line"}],
-  "hubs": {"L": "Large hub", "M": "Medium hub", "S": "Small hub", "N": "Nonhub primary"},
-  "roads": [[3721, 3722, 0, "NH 44"]],   // [cell a, cell b, class index, route name or null]; a < b, neighbours, unique pair
-  "rail": [[3721, 3845, 0]],            // [a, b, tier index]; a < b, neighbours, unique pair
-  "ports": [{"id": "2031", "name": "Houston Port Authority", "type": "coastal|great_lakes|inland", "rank": 1,
-             "tons": 309531236, "domestic": …, "foreign": …, "imports": …, "exports": …, "year": 2023,   // short tons
-             "x": …, "y": …, "cell": 9123, "district": "48201", "mr": "26420", "state": "TX"}],     // sorted by rank
-  "airports": [{"id": "ATL", "name": "Hartsfield/Jackson Atlanta International", "city": "Atlanta", "hub": "L|M|S|N|null",
-                "enplanements": 51459786, "enplanements_prev": 52511402, "cargo_lbs": 2864017498 | null, "year": 2025,
-                "x": …, "y": …, "cell": …, "district": …, "mr": …, "state": "GA"}]   // sorted by enplanements, desc
-}
+"road_classes": [{"id": "interstate", "name": "National highway"}, {"id": "major", "name": "Major highway"}]
 ```
 
-* **Links** join **neighbouring** cells, at least one end on land (`owner >= 0`) and neither end foreign land
-  (`owner == -2`). Each line is sampled every 4 km, gaps are filled by a hex line walk, and a cell the line only clips
-  at a corner is dropped (so a road along a row boundary does not zigzag). A pair appears once, with its best class
-  (a national-highway link is never also a major link). Samples in a neighbouring country are dropped.
-* **Road classes**: 0 = the national highways and expressways; 1 = the state highways and the other major roads, where
-  no class 0 road already joins the same two hexes. Route names are the road's own number where the source gives one
-  (`NH 44`), and null where it does not. **Rail tiers**: 0 = the main lines, 1 = the secondary lines.
-  The OSM extract is map art, not statistics: generalised line work with no traffic counts, no ownership and no
-  service level, and coverage that varies by state.
-* **Ports**: USACE principal ports in the lower 48 (port-area centroid; long river ports are approximate). **Airports**:
-  every primary airport (`hub` L/M/S/N) plus every airport in FAA's all-cargo table (`hub` null if not primary),
-  placed by FAA id with the NASR airport master. `enplanements` null when the airport is only in the cargo table;
-  `cargo_lbs` (all-cargo landed weight) null when it is not in the cargo table (not zero cargo).
-* A site's `cell` is the US land cell at its point, else the nearest within 2 hexes; `x`/`y` stay the true position (a
-  port's may be on water). `district`/`mr` come from that cell's centre district (OMB delineation, cities.json ids only).
-  Tons and pounds are as published (short tons, landed lbs).
+The id is the machine key the data contract publishes and the step-cost table is keyed by, so the two are the same
+string; the Indian framing ("National highway") is the class *name*, which is what the UI shows.
 
 ### trade.json (eager)
 
-Freight "trade routes" between FAF5 zones (`faf5`), domestic flows only (`trade_type` 1), newest FAF year. Built by
-`pipeline/build/trade.py` (after infrastructure, whose road links the drawn paths follow). About 70 kB.
+Freight "trade routes" between freight zones, domestic flows only, newest year. The US build reads FAF5 (`faf5`); India
+publishes no comparable flow file, so this file stays unbuilt. The shape is unchanged: `{version, vintage, year,
+sources, rule, path_note, units, modes, commodities, national_musd, zones: [{id, faf, name, short, kind, states, cities,
+districts, anchor, partners, totals_musd}], routes: [{a, b, rank, value_musd, tons_k, tmiles_m, modes, top_mode,
+top_commodity, dist_km, path}]}`.
 
-```jsonc
-{
-  "version": 1, "vintage": "FAF5.7.1, 2024", "year": 2024, "sources": ["faf5"],
-  "rule": "The 40 largest domestic freight flows by value between FAF zones in different states …",   // quote in the UI
-  "path_note": "FAF gives a shipment's start and end zones, not its route: …",                          // quote in the UI
-  "units": {"value_musd": "million current US dollars", "tons_k": "thousand short tons", "tmiles_m": "million ton-miles"},
-  "modes": [{"id": "truck", "name": "Truck"}, {"id": "rail", …}, {"id": "water"}, {"id": "air"}, {"id": "multiple"},
-            {"id": "pipeline"}, {"id": "other"}],                  // FAF dms_mode 1..7, in this order
-  "commodities": {"43": "Mixed freight"},                          // SCTG2 code → FAF's short name (codes used below)
-  "national_musd": {"domestic": 19788731.6, "import": 3134841.1, "export": 2045950.5},   // all zones incl. AK and HI
-  "zones": [{"id": "092", "faf": ["092", "341", "363", "423"], "name": "New York-Newark, NY-NJ-CT-PA", "short": "New York",
-             "kind": "metro|rest_of_state", "states": ["CT", "NJ", "NY", "PA"], "cities": ["35620", "…"],   // population order
-             "districts": 30,                                          // member districts on the map
-             "anchor": {"cell": 3845, "x": …, "y": …, "city": "35620" | null} | null,
-             "partners": [["251", 61923.5, "truck"]],                // top 5 partner zones, any state: [zone, value_musd, top mode]
-             "totals_musd": {"within": …, "other_zones": …, "import": …, "export": …}}],   // sorted by id
-  "routes": [{"a": "092", "b": "251", "rank": 1, "value_musd": 61923.5, "tons_k": 15089.1, "tmiles_m": 3471.2,
-              "modes": {"truck": 0.7268, "rail": 0.01, "...": 0}, "top_mode": "truck", "top_commodity": "43",
-              "dist_km": 306, "path": [3845, 3846, "…"]}]           // rank order (value, desc)
-}
-```
+### military.json (eager) — **not coming**
 
-* **Zones**: Alaska and Hawaii are dropped (115 zones remain). The parts of one CFS area split by a state line
-  (same CSA/MR code) are **merged** into one zone: `id` = its lowest FAF code, `faf` lists the parts. Member districts
-  come from the 2023 OMB delineation (CSA or MR code within the part's state; Knoxville's 2017 CSA 314 is today's 315);
-  a rest-of-state zone holds the state's other districts. Each cities.json city joins the zone holding most of its
-  member districts. `anchor` = the biggest city's banner cell, or (no city) the land cell nearest the middle of the
-  zone's cells; `null` only if neither exists.
-* **Routes**: only flows between FAF parts in **different states** count, the two zones may share no state, and their
-  anchors must be ≥ 250 km apart; both directions are summed; the 40 largest by value are kept. `modes` are value
-  shares (sum to 1). `top_commodity` is the largest SCTG2 by value among each part pair's top 5. `path` is a chain of
-  neighbouring cells from `a`'s anchor to `b`'s along the cheapest road links (national highway < major < rail <
-  cross-country < water steps): a drawing aid, not data (FAF assigns no route).
-* Values are FAF model estimates in **million current dollars** (`value_musd`) and **thousand short tons** (`tons_k`), as
-  FAF publishes them; say so in the UI. Pipeline-dominated routes (crude, gas) are real and should get their own style.
-
-### military.json (eager)
-
-Built by `pipeline/build/military.py` from `mirta` (`sources/mirta.py`), `dmdc_personnel` (`sources/dmdc.py`),
-`oldcc_spending` (`sources/oldcc.py`) and `acs_5yr`. About 280 kB (mostly installations).
-
-```jsonc
-{
-  "version": 1,
-  "vintage": {"installations": "DoD MIRTA FY2025 (layer edited …)", "personnel": "DMDC, as of September 30, 2026",
-              "spending": "OLDCC FY2024", "acs": "ACS 2024 5-year"},
-  "sources": ["mirta", "dmdc_personnel", "oldcc_spending", "acs_5yr"],
-  "rule": "A metro gets an Encampment when …",           // the Encampment rule, quotable as is
-  "rules": {"tier": "…", "ranges": "…", "encampment": "…", "installations": "…",   // every selection rule as text
-            "names": "…"},                       // the 2025 Army renames applied to MIRTA names, with the source URL
-  "flagships": ["Naval Station Norfolk", …],             // the curated flagship list (names as in MIRTA)
-  "caveats": "…",                                         // show where installation/personnel numbers appear
-  "components": [{"id": "army", "name": "Army", "codes": ["usa"]}, {"id": "navy"}, {"id": "air_force"}, {"id": "marines"},
-                 {"id": "army_reserve"}, {"id": "navy_reserve"}, {"id": "air_force_reserve"}, {"id": "marine_reserve"},
-                 {"id": "army_guard"}, {"id": "air_guard"}, {"id": "other"}],   // Space Force sites are filed as air_force
-  "installations": [{"id": "fort-bragg-usa", "name": "Fort Bragg", "component": "army", "joint": false,
-                     "name_mirta": "Fort Cavazos",          // optional: only when `name` differs (see rules.names);
-                                                           // ids keep the MIRTA spelling (fort-cavazos-usa = Fort Hood)
-                     "status": "act|semi|care",           // closed (clsd) and excess (excs) sites are left out
-                     "tier": "major|base|site",            // rules.tier: by boundary area / component, never headcount
-                     "curated": false,                     // true: a flagship base made 'major' by the published list
-                     "area_km2": 628.4 | null,             // null: MIRTA has no boundary for the site (incl. folded parts)
-                     "parts": ["NNSY St Helena", …],       // optional: small parcels folded into this installation
-                     "components": ["air_force", "marines"],   // optional: when the folded parts span components
-                     "cells": [..] | null,                 // hexes whose centre the boundary covers (boundaries >= 200 km²)
-                     "x": …, "y": …, "cell": …, "district": "37051" | null, "mr": "22180" | null,
-                     "state": "NC",                        // where the point lies (district, else hex owner)
-                     "state_filed": "NC"}],                // the state MIRTA files it under (UTTR: NV)
-                                                           // sorted major → base → site, then by area
-  "ranges": [{"id": "nevada-test-and-training-range-usaf", "name": "Nevada Test and Training Range",
-              "component": "air_force", "area_km2": 11702.8, "cells": [..],   // never empty (see rules.ranges)
-              "state": "NV",                  // its installation's point state when mapped (Fort Bliss: TX), else hex_state
-              "hex_state": "NV",              // the state holding most of its hexes (Fort Bliss: NM)
-              "installation": "…" | null, "name_mirta": "…",   // name_mirta optional, as for installations
-              "components": ["air_force", "marines"]}],   // optional; the 30 largest boundaries: restricted ground
-  "states": {"NC": {                                       // postal abbr; 50 states, DC and PR (no data → null)
-    "personnel": {"active": {"army": …, "navy": …, "marines": …, "air_force": …, "space_force": …, "coast_guard": …, "total": …},
-                  "guard_reserve": {"army_guard": …, "army_reserve": …, "navy_reserve": …, "marine_reserve": …,
-                                    "air_guard": …, "air_force_reserve": …, "coast_guard_reserve": …, "total": …},
-                  "civilian": {"army": …, "navy": …, "marines": …, "air_force": …, "defense_wide": …, "total": …},
-                  "total": …} | null,                     // DMDC, by duty state
-    "spending": {"total": 1.2e10, "contracts": …, "grants": …, "payroll": …,          // OLDCC, US dollars
-                 "payroll_parts": {"civilian": …, "active_duty": …, "guard_reserve": …},
-                 "pct_gdp": 0.021, "per_resident": 1150, "personnel": …,              // OLDCC's own personnel count
-                 "top_counties": [{"name": "Onslow", "district": "37133" | null, "contracts": …}],   // top 10, OLDCC names
-                 "top_vendors": [{"name": "Austal", "contracts": …}]} | null}},       // top 5 contractors
-  "national": {"personnel": {…same shape…}, "personnel_scope": "50 states, DC and US territories …",
-               "spending": {"total": …, "contracts": …, "grants": …, "payroll": …, "pct_gdp": …, "per_resident": …,
-                            "scope": "50 states and DC"},
-               "veterans": 16900000, "armed_forces_resident": 1100000, "acs_scope": "…"},   // ACS 5-year, 50 states + DC
-  "cities": {"22180": {"tier": "garrison|fortress", "armed_forces": 36721, "share": 0.1212, "naval": false,
-                       "installations": ["fort-bragg-usa"],   // up to 8 ids, largest first
-                       "installation_count": 1}}             // only cities that pass the Encampment rule
-}
-```
-
-* Tiers: `major` = active-duty (or other DoD) boundary ≥ 100 km², or one of the curated `flagships` (large bases on
-  small land: Naval Station Norfolk, Naval Base San Diego, Wright-Patterson …; `curated: true`). Guard and Reserve
-  sites are never `major` (`base` from 10 km², else `site`). Other active-duty sites are `base` from 1 km², else `site`.
-  Parcels under 1 km² sharing a hex and component with a larger installation are folded into the nearest one
-  (`parts`); the two Barry M. Goldwater Range halves (Air Force, Marine Corps) are one installation and one range.
-* Encampment (cities): (a) an active non-Guard installation of tier `major` or `base` in one of the metro's member
-  districts, or a range covering one of its hexes, **and** (b) ACS armed forces (`B23025_006`, by residence, summed over
-  member districts) ≥ 1% of the 16+ population, or ≥ 2,000 **and** ≥ 0.3%: `fortress` at ≥ 3%, else `garrison`.
-  `naval` when the qualifying Navy and Marine installations outweigh the Army and Air Force ones, a `major` counting 4
-  and a `base` 1 (so a cluster of small Navy parcels does not make Washington naval). New York and Detroit do not
-  qualify; the smallest qualifying shares are about 0.3% (Tampa, Kansas City, Providence).
-* Installation-level headcounts are not published; never invent them. Veterans and armed forces by district live in
-  districts.json (`veterans`, `armed_forces`), not here.
-* `top_counties[].district` is null where OLDCC's district name does not match one on the map (Connecticut: OLDCC uses the
-  old districts, the map the 2022 planning regions; Alaska and Hawaii are not on the map). Contract dollars are by place
-  of performance, not where bases are.
-* Not on the map: sites outside the lower 48 and a few island sites with no US land hex within two rings (Key West,
-  San Clemente and San Nicolas Islands).
+The US build reads the DoD MIRTA installation file (`mirta`), the DMDC personnel tables (`dmdc_personnel`), the OLDCC
+spending tables (`oldcc_spending`) and the ACS. **India publishes no public file of military installations**, no register
+of troops by state and no defence spending by state, and a layer scraped from OpenStreetMap's partial coverage would show
+a map of the data rather than of the country. The Military advisor is therefore **absent from this build and will not be
+added**, and the Almanac says so in as many words. The inherited shape — `{version, vintage, sources, rule, rules,
+flagships, caveats, components, installations: [{id, name, component, joint, status, tier, area_km2, parts, cells, x, y,
+cell, district, mr, state, state_filed}], ranges: [{id, name, component, area_km2, cells, state, hex_state, installation,
+components}], states: {abbr: {personnel, spending}}, national: {…}, cities: {id: {tier, armed_forces, share, naval,
+installations, installation_count}}}` — is kept here only as the record of what was left out.
 
 ### wonders.json (eager)
 
-Built by `pipeline/build/wonders.py` from `nps_boundaries` (`sources/nps.py`), `nps_visits`, `ipeds`, `herd`
-(`sources/nsf_herd.py`) and `nhl_landmarks` (`sources/nrhp_nhl.py`). About 20 kB, 52 wonders.
-
-```jsonc
-{
-  "version": 1,
-  "vintage": {"parks": "NPS recreation visits 2025", "boundaries": "…", "universities": "NSF HERD FY2025; IPEDS …",
-              "landmarks": "NPS National Register GIS (NHL subset)"},
-  "sources": ["nps_boundaries", "nps_visits", "ipeds", "herd", "nhl_landmarks"],
-  "rules": [{"id": "national_park", "kind": "natural", "kinds": ["natural", "recreation", "coastal", "monument"],
-             "year": 2025, "text": "The 15 lower-48 National Parks …"},
-            {"id": "park_unit", "kind": "natural", "kinds": […same…], "year": 2025, "text": "The 5 most-visited other …"},
-            {"id": "research_university", "kind": "university", "year": 2025, "text": "The 20 universities …"},
-            {"id": "landmark", "kind": "landmark", "curated": true, "text": "Hand-picked by this project …"}],
-  "national": {"park_visits": 323014305, "park_visits_year": 2025, "r1_universities": 187},
-  "wonders": [{"id": "nps-GRSM", "name": "Great Smoky Mountains National Park", "short": "Great Smoky Mountains",
-               "kind": "natural|recreation|coastal|monument|university|landmark",   // must be in its rule's `kinds`
-               "rule": "national_park", "rank": 1,   // rank within its rule
-               "metrics": {…},                    // see below; unknown values are null
-               "x": …, "y": …, "cell": …, "cells": [..] | null,   // cells: hexes a big park covers (protected land)
-               "district": "37173" | null, "mr": "…" | null, "state": "NC", "curated": false,
-               "listed_as": "…",                  // landmarks only: the name in the NPS layer
-               "state_note": "…"}]                // optional: why state/district differ from the publisher's (Statue of Liberty → NY)
-}
-```
-
-* `metrics` by rule. Parks: `{visits, year, area_km2, unit_type}`; the merged National Mall (`nps-MALL`) adds
-  `visits_of` (the memorial its `visits` come from), `memorials` ({code: visits}) and a `note`: never add the memorial
-  counts together. Universities: `{rd_usd, federal_usd, year, enrollment, enrollment_year, r1, med_school,
-  reported_as?}` (dollars; `enrollment` is IPEDS 12-month unduplicated headcount, which includes online students;
-  `reported_as` names a combined HERD report matched to its lead campus, e.g. Texas A&M with its Health Science Center).
-  Landmarks: NPS sites `{visits, year, unit_type}`, NHLs `{designated, nhl_ref, note?}` (`note` when a value the
-  NHL layer leaves blank was filled in by hand: Wrigley Field's 2020 designation).
-* Park `kind` follows the NPS unit type: National Recreation Areas → `recreation` (Golden Gate, Gateway, Lake Mead),
-  seashores and lakeshores → `coastal` (Gulf Islands), memorials, historic sites and battlefields → `monument`, plus
-  overrides for the National Mall and the Gateway Arch (a National Park, but a monument); everything else `natural`.
-  `rule.kind` stays "natural" for old readers; `rule.kinds` lists what the rule allows. Parks of any of these kinds
-  have `metrics.visits` and may have `cells` (protected land): readers should key on `rule` (national_park,
-  park_unit), not `kind`, for visits and protected land.
-* `rank` is 1-based within the wonder's rule; curated landmarks are ranked alphabetically (not by importance).
-  Recreation visits are counted differently by unit type, so parks are ranked only within their rule (the rule text
-  says so). Wonders are in rule order: national_park, park_unit, research_university, landmark.
-* `state`/`district`: the publisher's filed state wins when the point lands across a border river on the 1:20M district
-  outlines (Gateway Arch → St. Louis city). The curated landmarks never repeat a site a park rule already holds
-  (Hoover Dam was dropped for Golden Spike because Lake Mead NRA is a park-unit wonder). Statue of Liberty: NPS files it under NJ,
-  but Liberty Island is part of New York District, so `state` "NY", `district` "36061" with a `state_note`.
+The US build reads the NPS (`nps_boundaries`, `nps_visits`), IPEDS (`ipeds`), NSF HERD (`herd`) and the National Register
+(`nhl_landmarks`). India's wonders — UNESCO World Heritage, national parks, ASI monuments — are Plan 3. The shape is
+unchanged: `{version, vintage, sources, rules: [{id, kind, kinds, year, text}], national: {…}, wonders: [{id, name,
+short, kind, rule, rank, metrics: {…}, x, y, cell, cells, district, mr, state, curated, listed_as, state_note}]}`.
 
 ### disasters.json (lazy)
 
-Built by `pipeline/build/disasters.py` from the sources `fema_declarations` (`pipeline/sources/openfema.py`) and
-`noaa_billions` (`pipeline/sources/noaa_billion.py`). About 160 kB.
-
-```jsonc
-{
-  "version": 1, "sources": ["fema_declarations", "noaa_billions"],
-  "vintage": {"fema": "OpenFEMA declarations as of 2026-11-25", "noaa": "NOAA NCEI billion-dollar disasters 1980–2024 (final release)"},
-  "fema": {
-    "window": ["2000-01-01", "2026-11-25"], "as_of": "2026-11-25",     // as_of = the day the declarations were fetched
-    "rule": "Distinct major-disaster (DR) declarations naming the district …",   // full text, quote it in the UI
-    "types": [{"id": "hurricane", "name": "Hurricanes & tropical storms", "incident_types": ["Hurricane", "Tropical Storm", "Tropical Depression", "Typhoon"]},
-              {"id": "flood", …}, {"id": "fire", …}, {"id": "severe_storm", …}, {"id": "winter", …},
-              {"id": "other", "incident_types": []}],          // other = every FEMA incidentType not listed above
-    "districts": {"columns": ["district_code", "total", "hurricane", "flood", "fire", "severe_storm", "winter", "other", "last_date"],
-                 "rows": [["01001", 14, 3, 2, 0, 8, 1, 0, "2025-04-02"]]},   // world.json districts order; 0 = none declared; last_date null if none
-    "states": {"TX": {"total": 120, "statewide": 3, "by_type": {"hurricane": 30, "...": 0}}},   // every DR disaster in the state (incl. AK, HI, territories)
-    "recent_days": 365,
-    "recent": [{"disaster": 4870, "type": "hurricane", "incident_type": "Hurricane", "title": "Severe Storms And Flooding",
-                "date": "2026-10-02", "state": "FL", "districts": ["12086"], "statewide": false, "areas": 1}]
-                // declared within recent_days of as_of, newest first; districts = map GEOIDs only (CT mapped to regions),
-                // areas = FEMA's designated-district count (also counts areas off the map, e.g. Alaska or Puerto Rico)
-  },
-  "noaa": {
-    "years": [1980, 2024], "final": true, "unit": "USD, CPI-adjusted", "rule": "…",
-    "types": [{"id": "drought", "name": "Drought"}, {"id": "flooding"}, {"id": "freeze"}, {"id": "severe_storm"},
-              {"id": "tropical_cyclone"}, {"id": "wildfire"}, {"id": "winter_storm"}],
-    "states": {"TX": {"count": {"drought": 20, "...": 0}, "cost_usd": {"drought": 4.4e10, "...": 0}}},   // incl. AK, HI, PR, VI, GU
-    "national": {"events": 403, "cost_usd": 2.92e12, "deaths": 16000,
-                 "by_year": [{"year": 1980, "events": 3, "cost_usd": …}],      // from the national event list
-                 "costliest": [{"name": "Hurricane Katrina (August 2005)", "type": "Tropical Cyclone", "begin": "2005-08-25",
-                                "cost_usd": 2.0e11, "deaths": 1833}]}          // top 10 by CPI-adjusted cost
-  }
-}
-```
-
-NOAA events span many states: never add state costs together into a national figure (use `national`). The shared
-helper `disasters.county_declarations(fema_interim, geoids)` gives the per-district counts used by the `disasters` lens,
-the districts.json column and this file, so the three always agree.
-
-## sources.json
-
-A list of `{id, title, publisher, homepage, license, description, used_for, vintage, files: [{file, url, retrieved, sha256, bytes}]}`.
-`files` lists only files the latest `process()` used (`_files`), or every manifest entry if the source didn't say. A file
-saved by `download_prefix()` has a `partial` note in the manifest, and its `sha256`/`bytes` describe the saved part.
+The US build reads OpenFEMA declarations (`fema_declarations`) and NOAA's billion-dollar disasters (`noaa_billions`).
+No reachable Indian equivalent by district was found, so the disasters lens is not built. The shape is unchanged:
+`{version, sources, vintage, fema: {window, as_of, rule, types, districts: {columns, rows}, states, recent_days, recent},
+noaa: {years, final, unit, rule, types, states, national}}`.
 
 ## Browser module boundaries (web/js)
 
@@ -846,7 +595,7 @@ saved by `download_prefix()` has a `partial` note in the manifest, and its `sha2
   `selectedCity` (a city object or null), `selectedState` (a state index, abbr, code or `{index|abbr|code}`, or null;
   resolved with `world.js` `stateIndex(w, ref)`), `showResources`.
 * `render/snapshot.js`: `renderToCanvas(target, cam, w, state, nation, opts) → {cam, hits}` draws a full frame off-screen
-  (share images, OG cards) without touching the on-screen cache. `target` is a canvas, OffscreenCanvas or 2D context;
+  (share images, OG cards) without touching the on-screen cache. `target` can be a canvas, OffscreenCanvas or 2D context;
   `opts`: `banners = true`, `overlay = true`, `dpr = 1`, `fit = "contain"|"cover"|"same"`, or an explicit `scale`, `x`, `y`.
 
 ## Browser extension API (window.__app; main.js "extension API", app/api.js)
@@ -907,12 +656,12 @@ first (true consumes it), then the `"mapclick"` handlers, then the default (sele
 **Map toggles.** `app.ui.addMapToggle({id, label, icon, get() → bool, set(on), title?, default?}) → remove()`: a switch
 in the "Map" menu next to the Resources toggle in the lens dock (one button + a small menu, so it fits phones). `set` is
 yours (flip the state your layer's `visible()` reads); main redraws. The hash key `layers` lists the switches that are on
-(`#layers=roads,rail,military`, `layers=none`) and is written only while some switch differs from its default; switches
+(`#layers=roads,rail`, `layers=none`) and is written only while some switch differs from its default; switches
 added after load are set from it, and ids whose extension has not loaded yet stay in the URL. `app.ui.mapToggles()` →
 `[{id, label, on}]`. `app.ui.setMapToggle(id, on) → bool` switches one from code exactly as the menu would (redraw,
-hash), e.g. an advisor's "show roads, rail and forts" button; false if no toggle has that id (yet).
+hash), e.g. an advisor's "show roads and rail" button; false if no toggle has that id (yet).
 
-**URL.** Core keys: `lens`, `city` (MR id), `state`, `at`, plus extension keys (`advisor`, `layers`, ...).
+**URL.** Core keys: `lens`, `city` (a cities.json id), `state`, `at`, plus extension keys (`advisor`, `layers`, ...).
 * `#state=` accepts the ISO 3166-2:IN subdivision code (`MZ`, `mz`), the publisher's own geoBoundaries code (`IN-MA`)
   or a unit's name (`Mizoram`); a link keeps the form it was opened with. India has no numeric state codes, so
   `#state=18` resolves to nothing.
@@ -921,7 +670,7 @@ hash), e.g. an advisor's "show roads, rail and forts" button; false if no toggle
   negative = zoomed out past it. It is relative so a link frames the same area on any screen size; it is *not* the
   absolute scale (css px per km) that `app.flyTo(x, y, scale)` and `camera.scale` use. Convert with
   `scale = fitScale × 2^z`. `at` is written only once the user (or an extension) has moved the camera.
-* When the hash is written: during a fly-to the link names the **destination** right away (within one 350 ms debounce
+* When the hash is written: during a fly-to the link names the *destination* right away (within one 350 ms debounce
   of the flight starting); after a pan or wheel zoom it catches up 350 ms after the camera settles; `app.setMode`
   writes it on the next task. Lens, selection and mode changes push a history entry (Back undoes them); camera moves
   replace the current one. `app.hash.flush()` writes immediately (Share calls it before copying).
@@ -935,10 +684,10 @@ hash), e.g. an advisor's "show roads, rail and forts" button; false if no toggle
   `{kind: "fort"|"range"|"port"|"airport"|"wonder"|"route", data}` (route items: `data.route` with `a`/`b`); the
   advisors rely on that shape for map-to-dashboard links, so keep it.
 
-**Who reads which fields.** The advisors read every districts.json column after `cell`, military.json `states`, city_sectors.json
-`cities` and `districts`, and citizens.json `cities`; the City View reads citizens.json, city_sectors.json, military.json
-`cities`, trade.json zones and infrastructure.json `mr`. Update `web/js/ext/advisors` and `web/js/ext/cityView`
-when renaming a field in those files.
+**Who reads which fields.** The advisors read every districts.json column after `cell`, cities.json's `states`, `class`,
+`components` and `districts`, and nation.json's `nation` and `industries`; the City View reads cities.json, nation.json
+and lenses.json. Update `web/js/ext/advisors` and `web/js/ext/cityView` when renaming a field in those files.
 
-**Lenses.** Legend ticks print numbers only (plus short units: %, $, min, /km²); a longer `unit` is printed once under
-the ticks, so keep `unit` a plain phrase ("adherents per 100 residents"), not part of the number. `lens.note` is shown in the legend; `format: "category"` lenses get a swatch legend (see lenses.json).
+**Lenses.** Legend ticks print numbers only (plus short units: %, ₹, min, /km²); a longer `unit` is printed once under
+the ticks, so keep `unit` a plain phrase ("residents in the largest religious community, per 100"), not part of the
+number. `lens.note` is shown in the legend; `format: "category"` lenses get a swatch legend (see lenses.json).

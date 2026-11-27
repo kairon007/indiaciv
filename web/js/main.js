@@ -104,7 +104,7 @@ async function main() {
     requestDraw();
     url.schedule();
   });
-  const pedia = initPedia({ world, nation, lenses: lensFile, sources: sources || [], w, resources, states });
+  const pedia = initPedia({ world, nation, lenses: lensFile, sources: sources || [], w, resources, states, cities: cityList });
   const help = initHelp({
     hasCities: !!cityList.length, hasLenses: !!lensFile.lenses.length, hasResources: !!w.resources,
   });
