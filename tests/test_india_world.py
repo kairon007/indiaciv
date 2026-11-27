@@ -5,7 +5,13 @@ import unittest
 from pathlib import Path
 
 from pipeline.build.districts import NATIONAL_POPULATION
-from pipeline.build.world import district_people
+from pipeline.build.world import (
+    district_people,
+    place_districts,
+    tehsil_reconstruction,
+)
+from pipeline.core.geo import MapProjection
+from pipeline.core.hexgrid import HexGrid
 from pipeline.core.paths import WEB_DATA
 
 
@@ -48,58 +54,128 @@ class TestIndiaWorld(unittest.TestCase):
         )
 
 
-def _map_district(code, censuscode):
+def _map_district(code, censuscode, rings=None):
     """A Census 2011 district of the map: a code, its national code and a polygon."""
     return {"code": code, "censuscode": censuscode, "name": code, "state_code": "01",
-            "rings": [[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]]}
+            "rings": rings or [[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]]}
 
 
 class DistrictPeopleTest(unittest.TestCase):
-    """The people a map district's hexes hold, and the figure the Census published.
+    """The population a map district's hexes held: the Census's own published figure.
 
-    The map is cut on the 2011 districts; today's districts are the ones that inherited
-    their tehsils, so the crosswalk says which of them cover each map district.
+    The map is cut on the 2011 districts, and the Census published a figure for each of
+    them, so that figure is the population of the area the hexes cover.
     """
 
-    def test_the_people_are_the_districts_that_inherited_the_area(self):
-        districts = [_map_district("0101", "001")]
-        current = {"0701": {"population": 100}, "0702": {"population": 250}}
-        reverse = {"0101": ["0701", "0702"]}
-        people = district_people(districts, current, reverse, {"001": 300})
-        self.assertEqual(people["0101"]["population"], 350)
+    def test_a_district_carries_the_figure_the_census_published(self):
+        people = district_people([_map_district("0101", "001")], {"001": 870354})
+        self.assertEqual(people["0101"]["population"], 870354)
 
-    def test_a_district_shared_with_another_carries_the_whole_of_todays_district(self):
-        # Today's district 0701 inherited two 2011 districts, so each of them carries it.
-        districts = [_map_district("0101", "001"), _map_district("0102", "002")]
-        current = {"0701": {"population": 400}}
-        reverse = {"0101": ["0701"], "0102": ["0701"]}
-        people = district_people(districts, current, reverse, {"001": 250, "002": 150})
-        self.assertEqual(people["0101"]["population"], 400)
-        self.assertEqual(people["0102"]["population"], 400)
-        self.assertEqual(people["0101"]["population_2011"], 250)
-        self.assertEqual(people["0102"]["population_2011"], 150)
+    def test_the_two_figures_are_the_same_number_on_purpose(self):
+        # The map is cut on 2011 boundaries and there is no census after 2011 to differ
+        # from it, so population and population_2011 cannot drift apart.
+        people = district_people([_map_district("0101", "001")], {"001": 870354})
+        self.assertEqual(people["0101"]["population"], people["0101"]["population_2011"])
 
-    def test_people_who_cannot_be_assembled_stay_null_and_never_zero(self):
-        districts = [_map_district("0101", "001")]
-        current = {"0701": {"population": None}}
-        reverse = {"0101": ["0701"]}
-        people = district_people(districts, current, reverse, {"001": 300})
+    def test_a_district_the_census_could_not_enumerate_stays_null_and_never_zero(self):
+        people = district_people([_map_district("0101", "001")], {})
         self.assertIsNone(people["0101"]["population"])
-        self.assertEqual(people["0101"]["population_2011"], 300)
-
-    def test_a_district_no_current_district_inherited_has_no_population(self):
-        districts = [_map_district("0101", "001")]
-        people = district_people(districts, {}, {}, {"001": 300})
-        self.assertIsNone(people["0101"]["population"])
+        self.assertIsNone(people["0101"]["population_2011"])
 
     def test_the_area_is_the_area_of_the_polygon(self):
-        districts = [_map_district("0101", "001")]
-        people = district_people(districts, {}, {}, {})
+        people = district_people([_map_district("0101", "001")], {})
         self.assertAlmostEqual(people["0101"]["area_km2"], 12364, delta=100)
 
 
+class TehsilRebuildTest(unittest.TestCase):
+    """The population rebuilt from the Census's tehsil figures, through the crosswalk.
+
+    A current district that spans two 2011 districts is never summed whole: the rebuild
+    counts each tehsil through the part that belongs to the district.
+    """
+
+    def _crosswalk(self, rows, reverse):
+        return {"rows": rows, "reverse": reverse}
+
+    def test_the_rebuild_reaches_the_published_figure(self):
+        crosswalk = self._crosswalk(
+            [{"current_code": "0701", "current_name": "Alpha", "tehsils": [["01", "001", "0001"]]}],
+            {"0101": ["0701"]})
+        tehsils = {("001", "0001"): 300}
+        rebuilt = tehsil_reconstruction([_map_district("0101", "001")], crosswalk, tehsils)
+        self.assertEqual(rebuilt["0101"], 300)
+
+    def test_a_current_district_that_spans_two_districts_is_never_summed_whole(self):
+        # Today's district 0701 inherited tehsils of two 2011 districts; each of them
+        # gets only its own part of the tehsil the Census published in parts.
+        crosswalk = self._crosswalk(
+            [{"current_code": "0701", "current_name": "Alpha",
+              "tehsils": [["01", "001", "0001"], ["01", "002", "0001"]]}],
+            {"0101": ["0701"], "0102": ["0701"]})
+        tehsils = {("001", "0001"): 300, ("002", "0001"): 150}
+        districts = [_map_district("0101", "001"), _map_district("0102", "002")]
+        rebuilt = tehsil_reconstruction(districts, crosswalk, tehsils)
+        self.assertEqual(rebuilt["0101"], 300)
+        self.assertEqual(rebuilt["0102"], 150)
+        self.assertEqual(rebuilt["0101"] + rebuilt["0102"], 450)
+
+    def test_a_tehsil_the_census_published_in_parts_is_counted_through_its_own_part(self):
+        # The crosswalk's list names one district per tehsil; the other district's part
+        # of that tehsil still belongs to it.
+        crosswalk = self._crosswalk(
+            [{"current_code": "0701", "current_name": "Alpha", "tehsils": [["01", "002", "0001"]]}],
+            {"0101": ["0701"], "0102": ["0701"]})
+        tehsils = {("001", "0001"): 300, ("002", "0001"): 150}
+        districts = [_map_district("0101", "001"), _map_district("0102", "002")]
+        rebuilt = tehsil_reconstruction(districts, crosswalk, tehsils)
+        self.assertEqual(rebuilt["0101"], 300)
+        self.assertEqual(rebuilt["0102"], 150)
+
+
+class PlaceDistrictsTest(unittest.TestCase):
+    """A district the grid cannot resolve is placed on the map, so its people are shown."""
+
+    def _world(self):
+        grid = HexGrid.covering(200, 200, 25)
+        proj = MapProjection(0, 0, 0)
+        owner = [0] * grid.size
+        district = [-1] * grid.size
+        samples = [[] for _ in range(grid.size)]
+        return grid, proj, owner, district, samples
+
+    def test_a_district_no_hex_samples_is_placed_on_a_land_hex(self):
+        grid, proj, owner, district, samples = self._world()
+        districts = [{"code": "0101", "censuscode": "001", "name": "Tiny",
+                      "rings": [[(78.0, 20.0), (78.1, 20.0), (78.1, 20.1), (78.0, 20.1)]]}]
+        placed = place_districts(districts, samples, district, owner, [0], grid, proj)
+        self.assertEqual(len(placed), 1)
+        cell = placed[0]["cell"]
+        self.assertGreaterEqual(owner[cell], 0)  # the hex is Indian land
+        self.assertIn(0, samples[cell])  # the district is sampled there, so the lens can show it
+
+    def test_a_hex_on_the_sea_snaps_to_the_nearest_land_hex_in_the_same_state(self):
+        grid, proj, owner, district, samples = self._world()
+        # The first hex is water; the district's centre falls in it.
+        owner[0] = -1
+        state = [0] * grid.size
+        districts = [{"code": "0101", "censuscode": "001", "name": "Tiny",
+                      "rings": [[(78.0, 20.0), (78.1, 20.0), (78.1, 20.1), (78.0, 20.1)]]}]
+        placed = place_districts(districts, samples, district, owner, state, grid, proj)
+        self.assertEqual(len(placed), 1)
+        cell = placed[0]["cell"]
+        self.assertGreaterEqual(owner[cell], 0)
+        self.assertEqual(owner[cell], state[cell])
+
+    def test_a_district_the_hexes_already_carry_is_left_alone(self):
+        grid, proj, owner, district, samples = self._world()
+        samples[3] = [0]
+        districts = [{"code": "0101", "censuscode": "001", "name": "Tiny",
+                      "rings": [[(78.0, 20.0), (78.1, 20.0), (78.1, 20.1), (78.0, 20.1)]]}]
+        self.assertEqual(place_districts(districts, samples, district, owner, [0], grid, proj), [])
+
+
 class BuiltDistrictsTest(unittest.TestCase):
-    """The published map: the 640 districts of 2011, with the people their hexes hold."""
+    """The published map: the 640 districts of 2011, with the population the Census gave them."""
 
     @classmethod
     def setUpClass(cls):
@@ -124,9 +200,17 @@ class BuiltDistrictsTest(unittest.TestCase):
             self.assertIsInstance(row["population"], int)
             self.assertGreater(row["population"], 0)  # a zero is never a stand-in for unknown
 
+    def test_the_map_holds_the_census_national_total_exactly(self):
+        total = sum(row["population"] or 0 for row in self.rows)
+        self.assertEqual(total, NATIONAL_POPULATION)
+
     def test_the_published_2011_figures_add_up_to_the_census_national_total(self):
         total = sum(row["population_2011"] or 0 for row in self.rows)
         self.assertEqual(total, NATIONAL_POPULATION)
+
+    def test_the_two_figures_are_the_same_number(self):
+        for row in self.rows:
+            self.assertEqual(row["population"], row["population_2011"], row["code"])
 
     def test_every_district_carries_the_area_of_its_polygon(self):
         for row in self.rows:
