@@ -328,6 +328,18 @@ class DocumentationClaimsTest(unittest.TestCase):
         for text, what in ((self.readme, "README"), (self.contract, "contract")):
             self.assertIn("no independent", text, f"the {what} must say the national total is not corroborated")
 
+    def test_the_docs_scope_the_identical_population_claim_to_the_map(self):
+        """The two keys carry one number only on the map's 2011 districts."""
+        for text, what in ((self.readme, "README"), (self.contract, "contract")):
+            self.assertIn("277 of the 767 rows", text,
+                          f"the {what} must say how many of today's districts carry two figures")
+        readme = self.readme.replace("**", "")
+        contract = self.contract.replace("**", "")
+        self.assertIn("the map's 640 districts carry the same number", readme,
+                      "the README must scope the identical claim to the map's districts")
+        self.assertIn("carry the same number on purpose — in `world.json`", contract,
+                      "the contract must scope the identical claim to world.json")
+
 
 class ReadmeTest(unittest.TestCase):
     """The README's numbers are re-derived from web/data/, not remembered."""
@@ -404,9 +416,30 @@ class ContractTest(unittest.TestCase):
 
     def test_the_map_carries_the_census_population_on_both_keys(self):
         """The contract says population and population_2011 are the same number on purpose."""
-        for district in read("world.json")["districts"]:
+        districts = read("world.json")["districts"]
+        self.assertEqual(len(districts), 640, "the map is cut on the 640 Census-2011 districts")
+        for district in districts:
             self.assertEqual(district["population"], district["population_2011"],
                              "the map is cut on the 2011 boundaries, so both keys carry the census's figure")
+
+    def test_todays_districts_carry_two_different_populations(self):
+        """districts.json is today's districts, so the two keys differ there — by design."""
+        districts = rows(read("districts.json"))
+        self.assertEqual(len(districts), 767, "this build publishes today's 767 districts")
+        differ = [d for d in districts
+                  if d.get("population") != d.get("population_2011")]
+        self.assertEqual(len(differ), 277,
+                         "277 of today's districts carry a population that differs from the 2011 figure")
+        both = [d for d in differ
+                if d.get("population") is not None and d.get("population_2011") is not None]
+        without = [d for d in differ if d.get("population_2011") is None]
+        self.assertEqual(len(both), 206,
+                         "206 differ because the two are measured on different units")
+        self.assertEqual(len(without), 71,
+                         "71 have no published 2011 figure to differ from")
+        for district in differ:
+            self.assertIsNotNone(district.get("crosswalk"),
+                                 f"{district.get('name')} differs, so it must say which rule applies")
 
 
 class AlmanacTest(unittest.TestCase):

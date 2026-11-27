@@ -282,9 +282,11 @@ The map is drawn to be fun, but what is on it is real, so it is worth knowing wh
   113 of 626 districts agree within ±2 %: a 25 km hex is about 1,624 km² and the average Indian district is about
   4,990 km², so per-district resolution is geometrically impossible and no per-district area guarantee is implied.
 - **The people are the census's own.** Every district's population is the Census of India's 2011 count, and the map's
-  districts add up to the census's national total exactly. The map is cut on the 2011 boundaries, so a district's
-  `population` and its `population_2011` are the same number on purpose: no post-2011 census exists to differ from
-  it.
+  districts add up to the census's national total exactly. The map is cut on the 2011 boundaries, so **the map's 640
+  districts** carry the same number in `population` and `population_2011` on purpose: no post-2011 census exists to
+  differ from it. **Today's 767 districts** are a different thing: there `population` is the count reconstructed on
+  today's boundaries and `population_2011` the census's published 2011 figure for the 2011 district the row came from,
+  so the two differ for **277 of the 767 rows** — by design, and the crosswalk says which rule applies to each.
 - **The terrain is sampled, not surveyed.** Each hex takes the mean and the spread of the ETOPO1 elevation samples
   inside it, so a hex is a summary of a real hillside, not a measurement of one point.
 - **The land cover is a 2021 snapshot** of ESA WorldCover 10 m, downsampled to a 1 km class grid and sampled on a

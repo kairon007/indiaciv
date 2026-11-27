@@ -111,10 +111,12 @@ India.
   the 2011 tables number undivided Andhra Pradesh `28` and undivided Jammu & Kashmir `01`), `since` the year the
   district took its present form (`null` where the historical tables do not say), and `area_km2` the district's area
   as computed from its census polygon.
-* **`population` and `population_2011` carry the same number on purpose.** Both are the Census of India's own 2011
-  count for that district. The map is cut on the 2011 boundaries and no post-2011 census exists to differ from it, so
-  the two keys are deliberately identical — this is not a bug, and a future census is what would make them differ.
-  The map's 640 districts add up to 1,210,854,977 people, which is the census's own national total, exactly.
+* **`population` and `population_2011` carry the same number on purpose** — in `world.json`. Both are the Census of
+  India's own 2011 count for that district. The map is cut on the 2011 boundaries and no post-2011 census exists to
+  differ from it, so the two keys are deliberately identical — this is not a bug, and a future census is what would
+  make them differ. The map's 640 districts add up to 1,210,854,977 people, which is the census's own national total,
+  exactly. **`districts.json` is a different thing**: it carries today's districts, where the two keys differ by design
+  (see [districts.json](#districtsjson)).
 * **`district`**: the majority district of the hex's 7 sample points, and it lies in the hex's own state where the
   samples allow it. The far-north Ladakh and Jammu & Kashmir area the 2011 census could not enumerate belongs to no
   district; those hexes stay Indian land and borrow the district of their nearest mapped neighbour in the same state.
@@ -190,6 +192,9 @@ national district and sub-district codes, which do not change.
 Census's own 2011 sub-district populations, taken from the Local Government Directory's current membership. `null` when it
 cannot be assembled — never `0`. `population_2011` is the published 2011 population of the district's single 2011 source
 district, and `null` when it has no single source (a district carved out of several, or a district created after 2011).
+The two are therefore **not** the same number here, as they are in `world.json`: `population` is the count reconstructed on
+today's boundaries, `population_2011` the Census's published figure for the 2011 district the row came from. They differ
+for **277 of the 767 rows** — by design, and the `crosswalk` column says which rule applies to each.
 `density = population / area_km2`, or null. `since` is the year the unit took its present form, from the DataMeet
 historical tables, and `null` where they do not say so. `crosswalk` is the rule used to reconcile the district to the
 2011 map — its vocabulary is below — and **`mr` is null everywhere**: this build has no metropolitan regions (see
