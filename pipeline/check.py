@@ -741,6 +741,22 @@ def check_districts(r: Report, doc, ctx: dict | None, city_ids: set | None) -> N
                 r.fail(f"districts.json: crosswalk has non-2011 source districts {_sample(sorted(unknown_sources))}")
             if unresolved:
                 r.fail(f"districts.json: 2011 map districts do not resolve through crosswalk {_sample(sorted(unresolved))}")
+            # The other direction.  The rule above says every 2011 map district reaches a
+            # current district; this says every current district is *reached*.  A row the
+            # crosswalk never mentions is an orphan — a district this build publishes that
+            # nothing on the 2011 map accounts for — and a well-formed orphan (a valid code,
+            # a valid state, a null population) would otherwise pass the whole gate.  A
+            # district with no 2011 ancestor at all is not an orphan: the crosswalk says so
+            # explicitly, by naming no source district for it.
+            targets = {t for ts in reverse.values() if isinstance(ts, list) for t in ts}
+            cw_rows = crosswalk.get("rows") if isinstance(crosswalk, dict) else None
+            no_ancestor = {row.get("current_code") for row in (cw_rows or [])
+                            if isinstance(row, dict) and not row.get("sources_2011")}
+            orphans = sorted(code for code in current_codes
+                             if code not in targets and code not in no_ancestor)
+            if orphans:
+                r.fail(f"districts.json: {len(orphans)} current districts are not reachable through the "
+                       f"crosswalk {_sample(orphans)}")
     if r.count("FAIL") == fails_before:
         r.ok(f"districts.json: {len(rows)} districts × {len(cols)} columns ({doc['vintage']})")
 

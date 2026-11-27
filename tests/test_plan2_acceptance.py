@@ -124,6 +124,48 @@ class CrossCheckFailsOnBrokenDataTest(unittest.TestCase):
         self.assertTrue(any(lv == "NOTE" for lv, _ in lines))
 
 
+class DistrictsGateTest(unittest.TestCase):
+    """The districts gate is bidirectional: every map district resolves, and every row is reachable."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="indiaciv-districts-gate-"))
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        for name in ("world.json", "districts.json", "states.json", "nation.json",
+                     "cities.json", "lenses.json", "sources.json"):
+            shutil.copy(WEB_DATA / name, self.dir / name)
+
+    def fails(self):
+        report = gate.run(self.dir, INTERIM, quiet=True)
+        return [m for lv, m in report.lines if lv == "FAIL"]
+
+    def test_the_shipped_districts_all_pass(self):
+        self.assertEqual(self.fails(), [])
+
+    def test_a_district_the_crosswalk_never_reaches_fails(self):
+        """A well-formed orphan row — a valid code, a valid state, a null population — is a hole."""
+        districts = read("districts.json")
+        row = list(districts["rows"][0])
+        row[districts["columns"].index("district_code")] = "0999"
+        row[districts["columns"].index("name")] = "An Orphan"
+        row[districts["columns"].index("population")] = None
+        row[districts["columns"].index("population_2011")] = None
+        row[districts["columns"].index("crosswalk")] = None
+        districts["rows"].append(row)
+        (self.dir / "districts.json").write_text(json.dumps(districts))
+        fails = self.fails()
+        self.assertTrue(any("reachable" in m for m in fails),
+                        f"an orphan district must fail the gate, got {fails}")
+
+    def test_a_district_with_no_2011_ancestor_is_not_an_orphan(self):
+        """Mirpur and Muzaffarabad have no 2011 district behind them, and say so."""
+        districts = read("districts.json")
+        codes = {r[districts["columns"].index("district_code")] for r in districts["rows"]}
+        rows = {r["current_code"]: r for r in districts["crosswalk"]["rows"]}
+        without = [c for c in codes if not rows.get(c, {}).get("sources_2011")]
+        self.assertTrue(without, "this build publishes districts with no 2011 ancestor")
+        self.assertEqual(self.fails(), [])
+
+
 class ReadmeTest(unittest.TestCase):
     """The README's numbers are re-derived from web/data/, not remembered."""
 
