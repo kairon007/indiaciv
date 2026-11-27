@@ -28,8 +28,8 @@ not corroboration by a publisher, and the line says so in its own text.
 
 *The area line.* The ±2 % is on the **national total**: the hexes' land against
 the Census's areas, summed. It is not a per-district guarantee and cannot be:
-a 25 km hex is about 1,624 km² and the median Indian district is about
-4,900 km², so per-district resolution is geometrically impossible. The line
+a 25 km hex is about 1,624 km² and the average Indian district is about
+4,990 km², so per-district resolution is geometrically impossible. The line
 reports the per-district median deviation (about 6 %) and how many districts
 agree within ±2 %, so no reader infers a per-district guarantee from it.
 

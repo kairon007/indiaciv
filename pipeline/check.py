@@ -751,7 +751,7 @@ def check_districts(r: Report, doc, ctx: dict | None, city_ids: set | None) -> N
             targets = {t for ts in reverse.values() if isinstance(ts, list) for t in ts}
             cw_rows = crosswalk.get("rows") if isinstance(crosswalk, dict) else None
             no_ancestor = {row.get("current_code") for row in (cw_rows or [])
-                            if isinstance(row, dict) and not row.get("sources_2011")}
+                            if isinstance(row, dict) and "sources_2011" in row and not row["sources_2011"]}
             orphans = sorted(code for code in current_codes
                              if code not in targets and code not in no_ancestor)
             if orphans:
