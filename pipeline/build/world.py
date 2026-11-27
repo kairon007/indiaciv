@@ -309,13 +309,17 @@ class _WorldCoverIndex:
 
 
 # --- district populations ---------------------------------------------------------------------
-# The map is cut on the Census 2011 districts, but the people in those hexes are counted by
-# today's districts: the crosswalk says which of them inherited each 2011 district's tehsils.
-# So a district's population is the sum of the current districts that cover it, each with its
-# reconstructed 2011 population — the figure for the area the hexes cover. The Census's own
-# figure for the 2011 district travels beside it as `population_2011`, and where the two
-# differ the difference is printed: a district shared with another has no single honest
-# number, and averaging it away would hide it.
+# The map is cut on the Census 2011 districts, so the figure the Census published for each of
+# them — the primary census abstract, keyed by the district's national code — is the population
+# its area held, and that is what the map carries. `population_2011` holds the same figure: the
+# map is cut on 2011 boundaries and India has no census after 2011 to differ from it, so the two
+# cannot drift apart. A district the census could not enumerate has no published figure and
+# keeps a null population; it is never 0.
+#
+# The rebuild from the Census's own tehsil figures is the cross-check on that number: it
+# reaches the published figure through the crosswalk, never by summing a current district that
+# spans two 2011 districts. A difference is printed for the district it touches and stops the
+# build — a broken reconciliation is not a rounding.
 
 
 def _is_number(value) -> bool:
@@ -347,27 +351,74 @@ def district_people(districts, published) -> dict:
     return out
 
 
-def tehsil_reconstruction(districts, crosswalk, tehsil_population) -> dict:
+def tehsil_reconstruction(districts, crosswalk, tehsil_population) -> tuple[dict, dict]:
     """Each map district's population, rebuilt from the Census's own tehsil figures.
 
     The tehsils come from the crosswalk — the tehsils today's districts inherited — and the
     figures from the Census's basic population figures, so a current district that spans two
     2011 districts is never summed whole. A tehsil the Census published in parts is counted
-    through the part that belongs to the district, so the rebuild reaches the district's own
-    population and not the tehsil's.
+    through the part that belongs to the district.
+
+    Returns the rebuilt population per district and, per district, the tehsils the crosswalk
+    holds there whose people the Census publishes under another 2011 district: they are not
+    this district's people, and they are listed rather than counted as zero.
     """
     tehsils_of: dict[str, set] = defaultdict(set)
     for row in crosswalk["rows"]:
         for _state, _district, tehsil in row["tehsils"]:
             tehsils_of[row["current_code"]].add(tehsil)
-    out = {}
+    rebuilt: dict[str, int] = {}
+    elsewhere: dict[str, list] = {}
     for district in districts:
         census_code = district.get("censuscode")
         held: set = set()
         for current in crosswalk["reverse"].get(district["code"], []):
             held |= tehsils_of.get(current, set())
-        out[district["code"]] = sum(tehsil_population.get((census_code, tehsil), 0) for tehsil in held)
-    return out
+        total = 0
+        other: list = []
+        for tehsil in sorted(held):
+            figure = tehsil_population.get((census_code, tehsil))
+            if figure is None:
+                other.append(tehsil)  # the Census publishes these people under another district
+                continue
+            total += figure
+        rebuilt[district["code"]] = total
+        if other:
+            elsewhere[district["code"]] = other
+    return rebuilt, elsewhere
+
+
+def check_rebuild(districts, rebuilt, published, elsewhere) -> None:
+    """Print every difference between the tehsil rebuild and the Census's figures, and fail
+    the build when they disagree.
+
+    A district whose people the crosswalk does not put where the census says they are is a
+    broken reconciliation, not a rounding: the difference is printed for that district and
+    the build stops, the way the district builder stops on a national total out of tolerance.
+    """
+    differing = []
+    for district in districts:
+        code = district["code"]
+        people = published.get(district.get("censuscode"))
+        if people is None or rebuilt[code] == people:
+            continue
+        differing.append(district)
+        print(f"    ~ {code} {district['name']}: {rebuilt[code]:,} people rebuilt from the Census's tehsil "
+              f"figures against {people:,} published (difference {rebuilt[code] - people:+,})")
+    if differing:
+        for district in differing:
+            code = district["code"]
+            if code in elsewhere:
+                print(f"    ! {code} {district['name']}: the crosswalk holds tehsil(s) {elsewhere[code]} here, "
+                      f"but the Census publishes their people under another 2011 district")
+        raise RuntimeError(
+            f"{len(differing)} of {len(districts)} districts rebuild to a different population than the "
+            f"Census published for them (listed above). The crosswalk does not put the people where the "
+            f"census says they are; nothing is averaged away."
+        )
+    print(f"    {len(districts)} districts rebuild to the Census's own published figure")
+    print(f"    {len(elsewhere)} districts hold {sum(len(v) for v in elsewhere.values())} tehsil(s) whose "
+          f"people the Census publishes under another 2011 district — not this district's people")
 
 
 def _district_centre(district, proj) -> tuple[float, float] | None:
@@ -380,45 +431,65 @@ def _district_centre(district, proj) -> tuple[float, float] | None:
     return _ring_centroid(outer)
 
 
-def _nearest_land_cell(point, owner, state, grid) -> int:
+def _nearest_land_cell(point, owner, state, grid, taken) -> int:
     """The Indian land hex nearest a map point, preferring the hexes of the given state."""
-    land = [i for i in range(grid.size) if owner[i] >= 0]
+    land = [i for i in range(grid.size) if owner[i] >= 0 and i not in taken]
     same_state = [i for i in land if owner[i] == state]
     pool = same_state or land
     return min(pool, key=lambda i: math.dist(grid.center(*grid.col_row(i)), point))
 
 
-def place_districts(districts, district_samples, district_owner, owner, district_state, grid, proj) -> list:
+def place_districts(districts, district_samples, hex_district, owner, district_state, grid, proj) -> list:
     """Put the districts the grid cannot resolve on the map, and say where they went.
 
     A district smaller than the grid's sampling — an enclave such as Yanam, a district inside
     a city such as Delhi's Central — is hit by no hex at all: its people would be population
     the map cannot show. Each such district is placed on the hex at the centre of its own
     outline; when that centre falls in the sea the hex is snapped to the nearest Indian land
-    hex, preferring one in the district's own state.
+    hex, preferring one in the district's own state. Two districts never share a hex.
 
-    The placement is a sample on that hex, so the density lens spreads the district's people
-    there and the coverage check finds the district on the map. The hex's own owner is left
-    alone — the map still shows the district the hex belongs to, and the placed district's
-    people are the extra share on it.
+    The placement takes the hex in the per-hex district array, so the district is on the map
+    and the coverage check finds it there. The sample lists are left alone: they are seven
+    district indices per hex, one for each sample point, and the hex's land share is read
+    from them. The placements are published beside them, in `placed_districts`, so the density
+    lens knows where these districts' people belong.
     """
     hit = {k for sample in district_samples for k in sample if k >= 0}
-    hit |= {k for k in district_owner if k >= 0}
-    placed = []
+    hit |= {k for k in hex_district if k >= 0}
+    waiting = []
     for k, district in enumerate(districts):
         if k in hit:
             continue
         centre = _district_centre(district, proj)
         if centre is None:
             continue
-        cell = grid.cell_at(*centre)
-        snapped = cell < 0 or owner[cell] < 0
-        if snapped:
-            cell = _nearest_land_cell(centre, owner, district_state[k], grid)
-        distance = math.dist(grid.center(*grid.col_row(cell)), centre)
-        district_samples[cell].append(k)
+        waiting.append((k, district, centre))
+
+    taken: set = set()
+    placed: list = []
+
+    def place(k, district, cell, centre, snapped):
+        """Give the hex to the district and say where it went."""
+        taken.add(cell)
+        displaced = hex_district[cell]
+        hex_district[cell] = k
         placed.append({"code": district["code"], "name": district["name"], "cell": cell,
-                       "snapped": snapped, "distance_km": round(distance)})
+                       "state": owner[cell], "displaced": displaced, "snapped": snapped,
+                       "distance_km": round(math.dist(grid.center(*grid.col_row(cell)), centre))})
+
+    # First the districts whose own centre hex is free: the hex at the centre of their outline
+    # is where they belong. Only then the districts that share a centre hex, which are snapped
+    # to the nearest free Indian land hex, preferring their own state.
+    sharing = []
+    for k, district, centre in waiting:
+        cell = grid.cell_at(*centre)
+        if cell < 0 or owner[cell] < 0 or cell in taken:
+            sharing.append((k, district, centre))
+            continue
+        place(k, district, cell, centre, False)
+    for k, district, centre in sharing:
+        cell = _nearest_land_cell(centre, owner, district_state[k], grid, taken)
+        place(k, district, cell, centre, True)
     return placed
 
 
@@ -444,7 +515,7 @@ def build() -> None:
     for row in load_interim("census_pca_sub")["subdistricts"]:
         tehsil_population[(row["district_code"], row["subdistrict_code"])] += row["population"]
     people = district_people(districts, published)
-    rebuilt = tehsil_reconstruction(districts, crosswalk, tehsil_population)
+    rebuilt, elsewhere_tehsils = tehsil_reconstruction(districts, crosswalk, tehsil_population)
 
     # Projection: fit India with a margin.
     probe = MapProjection(0, 0, 0)
@@ -643,13 +714,15 @@ def build() -> None:
     print(f"    {off_state} hexes have no district in their own state")
 
     # Districts the grid cannot resolve are placed on the map, so their people are not
-    # population the map cannot show. This runs after the ownership above, so a placed
-    # district never takes a hex away from the district that owns it.
+    # population the map cannot show. This runs after the ownership above: a placed district
+    # takes the hex it is placed on, and the hex's state is left as it is.
     placed = place_districts(districts, district_samples, district, owner, district_state, grid, proj)
     for item in placed:
-        print(f"    ~ placed {item['code']} {item['name']} on hex {item['cell']} "
+        displaced = districts[item["displaced"]]["code"] if item["displaced"] >= 0 else "no district"
+        print(f"    ~ placed {item['code']} {item['name']} on hex {item['cell']} of {states[item['state']]['name']} "
               f"({item['distance_km']} km from its centre"
-              + (", snapped to the nearest Indian land hex" if item["snapped"] else "") + ")")
+              + (", snapped to the nearest Indian land hex" if item["snapped"] else "")
+              + f"; it takes the hex from {displaced})")
     print(f"    {len(placed)} districts the grid could not resolve were placed on the map")
 
     # --- coverage gaps: hexes on no state outline at all ---------------------------------------------
@@ -780,17 +853,9 @@ def build() -> None:
     states_out = [{"code": s["code"], "abbr": s["abbr"], "name": s["name"], "since": s["since"]} for s in states]
 
     # The rebuild from the Census's tehsil figures has to land on the published figure: a
-    # difference is a district whose people are not where the census says they are, and it
-    # is printed for that district rather than averaged away.
-    differing = [x for x in districts
-                 if people[x["code"]]["population"] is not None
-                 and rebuilt[x["code"]] != people[x["code"]]["population"]]
-    for x in differing:
-        print(f"    ~ {x['code']} {x['name']}: {rebuilt[x['code']]:,} people rebuilt from the Census's tehsil "
-              f"figures against {people[x['code']]['population']:,} published "
-              f"(difference {rebuilt[x['code']] - people[x['code']]['population']:+,})")
-    print(f"    {len(differing)} of {len(districts)} districts differ between the tehsil rebuild and the "
-          f"published figure")
+    # difference is a district whose people are not where the census says they are. It is
+    # printed for that district and stops the build.
+    check_rebuild(districts, rebuilt, published, elsewhere_tehsils)
     without = sum(1 for x in districts if people[x["code"]]["population"] is None)
     print(f"    {sum(people[x['code']]['population'] or 0 for x in districts):,} people on the map "
           f"({without} district(s) without a published figure)")
@@ -830,6 +895,12 @@ def build() -> None:
             "owner": owner,
             "district": district,
             "district_samples": district_samples,
+            "placed_districts": [
+                {"code": item["code"], "name": item["name"], "cell": item["cell"],
+                 "state": states[item["state"]]["code"],
+                 "displaced": districts[item["displaced"]]["code"] if item["displaced"] >= 0 else None,
+                 "snapped": item["snapped"], "distance_km": item["distance_km"]}
+                for item in placed],
             "states": [s["code"] for s in states],
             "districts": [x["code"] for x in districts],
             "water": water,

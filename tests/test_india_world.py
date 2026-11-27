@@ -1,11 +1,14 @@
 """The India world: grid, ownership and cross-references."""
 
+import contextlib
+import io
 import json
 import unittest
 from pathlib import Path
 
 from pipeline.build.districts import NATIONAL_POPULATION
 from pipeline.build.world import (
+    check_rebuild,
     district_people,
     place_districts,
     tehsil_reconstruction,
@@ -102,8 +105,9 @@ class TehsilRebuildTest(unittest.TestCase):
             [{"current_code": "0701", "current_name": "Alpha", "tehsils": [["01", "001", "0001"]]}],
             {"0101": ["0701"]})
         tehsils = {("001", "0001"): 300}
-        rebuilt = tehsil_reconstruction([_map_district("0101", "001")], crosswalk, tehsils)
+        rebuilt, elsewhere = tehsil_reconstruction([_map_district("0101", "001")], crosswalk, tehsils)
         self.assertEqual(rebuilt["0101"], 300)
+        self.assertEqual(elsewhere, {})
 
     def test_a_current_district_that_spans_two_districts_is_never_summed_whole(self):
         # Today's district 0701 inherited tehsils of two 2011 districts; each of them
@@ -114,7 +118,7 @@ class TehsilRebuildTest(unittest.TestCase):
             {"0101": ["0701"], "0102": ["0701"]})
         tehsils = {("001", "0001"): 300, ("002", "0001"): 150}
         districts = [_map_district("0101", "001"), _map_district("0102", "002")]
-        rebuilt = tehsil_reconstruction(districts, crosswalk, tehsils)
+        rebuilt, elsewhere = tehsil_reconstruction(districts, crosswalk, tehsils)
         self.assertEqual(rebuilt["0101"], 300)
         self.assertEqual(rebuilt["0102"], 150)
         self.assertEqual(rebuilt["0101"] + rebuilt["0102"], 450)
@@ -127,13 +131,49 @@ class TehsilRebuildTest(unittest.TestCase):
             {"0101": ["0701"], "0102": ["0701"]})
         tehsils = {("001", "0001"): 300, ("002", "0001"): 150}
         districts = [_map_district("0101", "001"), _map_district("0102", "002")]
-        rebuilt = tehsil_reconstruction(districts, crosswalk, tehsils)
+        rebuilt, elsewhere = tehsil_reconstruction(districts, crosswalk, tehsils)
         self.assertEqual(rebuilt["0101"], 300)
         self.assertEqual(rebuilt["0102"], 150)
 
+    def test_a_tehsil_the_census_publishes_under_another_district_is_listed_not_zeroed(self):
+        # The crosswalk holds this tehsil here, but the Census publishes its people under
+        # another 2011 district: it is not this district's people, and it is listed.
+        crosswalk = self._crosswalk(
+            [{"current_code": "0701", "current_name": "Alpha", "tehsils": [["01", "002", "0001"]]}],
+            {"0101": ["0701"], "0102": ["0701"]})
+        tehsils = {("002", "0001"): 150}
+        districts = [_map_district("0101", "001"), _map_district("0102", "002")]
+        rebuilt, elsewhere = tehsil_reconstruction(districts, crosswalk, tehsils)
+        self.assertEqual(rebuilt["0101"], 0)
+        self.assertEqual(elsewhere["0101"], ["0001"])
+        self.assertEqual(rebuilt["0102"], 150)
+        self.assertEqual(elsewhere.get("0102", []), [])
+
+
+class RebuildCheckTest(unittest.TestCase):
+    """The rebuild has to land on the Census's figure: a difference stops the build."""
+
+    def test_a_rebuild_that_lands_on_the_figure_passes(self):
+        districts = [_map_district("0101", "001")]
+        with contextlib.redirect_stdout(io.StringIO()):
+            check_rebuild(districts, {"0101": 300}, {"001": 300}, {})
+
+    def test_a_rebuild_that_does_not_land_on_the_figure_stops_the_build(self):
+        districts = [_map_district("0101", "001")]
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            with self.assertRaises(RuntimeError):
+                check_rebuild(districts, {"0101": 250}, {"001": 300}, {"0101": ["0009"]})
+        self.assertIn("0101", printed.getvalue())
+
 
 class PlaceDistrictsTest(unittest.TestCase):
-    """A district the grid cannot resolve is placed on the map, so its people are shown."""
+    """A district the grid cannot resolve is placed on the map, so its people are shown.
+
+    The placement takes the hex in the per-hex district array — the coverage check reads
+    that array — and leaves the sample lists alone: they are seven district indices per
+    hex, one for each sample point, and the hex's land share is read from them.
+    """
 
     def _world(self):
         grid = HexGrid.covering(200, 200, 25)
@@ -143,35 +183,46 @@ class PlaceDistrictsTest(unittest.TestCase):
         samples = [[] for _ in range(grid.size)]
         return grid, proj, owner, district, samples
 
+    def _district(self, code="0101"):
+        return {"code": code, "censuscode": "001", "name": "Tiny",
+                "rings": [[(78.0, 20.0), (78.1, 20.0), (78.1, 20.1), (78.0, 20.1)]]}
+
     def test_a_district_no_hex_samples_is_placed_on_a_land_hex(self):
         grid, proj, owner, district, samples = self._world()
-        districts = [{"code": "0101", "censuscode": "001", "name": "Tiny",
-                      "rings": [[(78.0, 20.0), (78.1, 20.0), (78.1, 20.1), (78.0, 20.1)]]}]
-        placed = place_districts(districts, samples, district, owner, [0], grid, proj)
+        placed = place_districts([self._district()], samples, district, owner, [0], grid, proj)
         self.assertEqual(len(placed), 1)
         cell = placed[0]["cell"]
         self.assertGreaterEqual(owner[cell], 0)  # the hex is Indian land
-        self.assertIn(0, samples[cell])  # the district is sampled there, so the lens can show it
+        self.assertEqual(district[cell], 0)  # the district owns the hex, so the check sees it
+
+    def test_the_sample_lists_are_left_alone(self):
+        grid, proj, owner, district, samples = self._world()
+        samples[3] = [0, 0, 0, 0, 0, 0, 0]
+        place_districts([self._district()], samples, district, owner, [0], grid, proj)
+        for sample in samples:
+            self.assertLessEqual(len(sample), 7)
 
     def test_a_hex_on_the_sea_snaps_to_the_nearest_land_hex_in_the_same_state(self):
         grid, proj, owner, district, samples = self._world()
-        # The first hex is water; the district's centre falls in it.
-        owner[0] = -1
-        state = [0] * grid.size
-        districts = [{"code": "0101", "censuscode": "001", "name": "Tiny",
-                      "rings": [[(78.0, 20.0), (78.1, 20.0), (78.1, 20.1), (78.0, 20.1)]]}]
-        placed = place_districts(districts, samples, district, owner, state, grid, proj)
+        owner[0] = -1  # the first hex is water
+        placed = place_districts([self._district()], samples, district, owner, [0], grid, proj)
         self.assertEqual(len(placed), 1)
         cell = placed[0]["cell"]
         self.assertGreaterEqual(owner[cell], 0)
-        self.assertEqual(owner[cell], state[cell])
+        self.assertEqual(owner[cell], 0)
+
+    def test_two_districts_never_share_a_hex(self):
+        grid, proj, owner, district, samples = self._world()
+        placed = place_districts([self._district("0101"), self._district("0102")],
+                                 samples, district, owner, [0, 0], grid, proj)
+        self.assertEqual(len(placed), 2)
+        self.assertEqual(len({item["cell"] for item in placed}), 2)
 
     def test_a_district_the_hexes_already_carry_is_left_alone(self):
         grid, proj, owner, district, samples = self._world()
-        samples[3] = [0]
-        districts = [{"code": "0101", "censuscode": "001", "name": "Tiny",
-                      "rings": [[(78.0, 20.0), (78.1, 20.0), (78.1, 20.1), (78.0, 20.1)]]}]
-        self.assertEqual(place_districts(districts, samples, district, owner, [0], grid, proj), [])
+        district[3] = 0
+        placed = place_districts([self._district()], samples, district, owner, [0], grid, proj)
+        self.assertEqual(placed, [])
 
 
 class BuiltDistrictsTest(unittest.TestCase):
