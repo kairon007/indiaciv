@@ -122,63 +122,83 @@ tuples under `features`), so a builder reads only the layers it needs.
 
 ## cities.json
 
+**What this file holds.** The **468 Class-I urban entities the Census of India counted in 2011**: 298 urban
+agglomerations and 170 towns of 100,000 people and above, holding **264,745,519 people** — 70 % of the 377,106,125
+people the census counted as urban. They are the publisher's own list (the A-04 series, "Class I"), not every town in
+India and not every urban agglomeration: the census counted 4,041 statutory towns and 3,894 census towns, and
+everything below 100,000 people is not in this file. 459 of the 468 are placed on the map; the nine that OpenStreetMap
+has no place for are listed in the build's report, not drawn.
+
+**There is no metro layer.** The Census of India publishes no metropolitan-region table — its whole data catalogue
+holds no such table, and the urban agglomeration workbook carries no metropolitan column — so `metro` is `false`
+everywhere and `mr` is `null`. A grouping invented to fill a slot would be worse than no grouping.
+
 A list sorted by population, descending:
 
 ```jsonc
 {
-  "id": "35620",                  // 5-digit MR code
-  "name": "New York", "full": "New York-Newark-Jersey City, NY-NJ Metro Area",
-  "states": ["NY", "NJ"], "metro": true, "capital": false,   // capital: the national capital (Washington)
-  "x": 3912.1, "y": 1100.4,       // principal city's true position (map km)
-  "cell": 4567,                   // land cell (owner >= 0), unique per city where possible; banners anchor here
-  "population": 20112448, "employed": 9876543,
-  "yields": {"food": 15523, "production": 1059252, "gold": 2.1e12, "science": 1470849, "culture": 252479},  // any may be null
-  "jobs": {"agriculture": 123, "...": null},
-  "median_income": 98000, "median_rent": 1700, "home_value": 650000, "unemployment": 0.0578, "rent_burden": 0.227,
-  "gdp": 2.1e12, "gdp_year": 2024,                       // BEA, current dollars; null if unavailable
-  "gdp_by_industry": {"manufacturing": 1.2e11, "...": null},  // optional. BEA-withheld (D) district values are
-                       // recovered from parent/sibling lines, else the parent's remainder is split in national proportions
-  "gdp_undisclosed": null,          // optional: total minus the industries above when some stay null (usd), else null
-  "gdp_estimated": ["utilities"],   // optional: industries whose value includes an apportioned district figure, or null
-  "growth": 0.0174, "growth_years": [2021, 2025],         // population change, see below
-  "districts": ["34003", "36005", "..."],                  // member district GEOIDs (OMB delineation, list 1), sorted
-  "footprint": [3721, 3722, 3845, "..."],                 // US land cells of the metro, sorted (see below)
-  "pop_series": {"2020": 20081935, "2021": 19708911, "...": null, "2025": 20112448},  // PEP, or null
-  "ranks": {"population": 1, "gdp": 1, "gdp_per_capita": 12, "growth": 301,
-            "food": 1, "production": 1, "gold": 1, "science": 1, "culture": 1},     // 1 = top; null if value null
-  "peers": ["31080", "16980", "..."]                      // ids of the 5 cities closest in population
+  "id": "27-501300000",         // the census state code with the city's own code (see below)
+  "name": "Greater Mumbai", "full": "Greater Mumbai UA",
+  "class": "UA",                // "UA" (an urban agglomeration) or "Town" (a town that is a city of its own right)
+  "ua_code": "501300000", "town_code": null,   // the census's own codes; a town's UA code is the placeholder 900000000
+  "states": ["MH"], "state": "MH",            // the map's abbreviations; a city whose districts straddle a state line has two
+  "metro": false, "capital": false,           // capital: the national capital (the Delhi UA, whose seat is New Delhi)
+  "mr": null,                                 // no metropolitan regions in this build
+  "x": 651.2, "y": 2218.4,                    // the city's true position (map km)
+  "cell": 4558,                              // land cell (owner >= 0), unique per city where possible; banners anchor here
+  "population": 18394912, "employed": 7310492,
+  "yields": {"food": 60356, "production": 6574958, "gold": null, "science": null, "culture": null},  // any may be null
+  "jobs": {"cultivators": 24095, "...": null},
+  "median_income": null, "median_rent": null, "home_value": null, "unemployment": null, "rent_burden": null,
+  "gdp": null, "gdp_year": null,              // no publisher publishes a city-level GDP in this build
+  "growth": null, "growth_years": null,       // no population series is published for a city
+  "districts": ["2721"],                      // member districts, the map's own four-digit codes, sorted
+  "components": [{"name": "Greater Mumbai (M Corp.)", "population": 12442373,
+                  "district_code": "000", "town_code": "802794"}],   // the towns the city is made of
+  "footprint": [4558, 4559, "..."],           // Indian land cells of the city, sorted (see below)
+  "pop_series": null,                         // no city population series is published
+  "vintage": "2011 census",
+  "ranks": {"population": 1, "gdp": null, "gdp_per_capita": null, "growth": null,
+            "food": 1, "production": 1, "gold": null, "science": null, "culture": null},  // 1 = top; null if value null
+  "peers": ["07-500100000", "19-503400000", "..."]  // ids of the 5 cities closest in population
 }
 ```
 
-* **`footprint`**: the hexes that make up the metro on the map (City view). A US land cell (`owner >= 0`) belongs to
-  a city when at least 4 of its 7 district samples (`_world.county_samples`) fall in the MR's member districts. The
-  city's own `cell` is always included, even when it fails that test (a small metro, or a banner cell nudged away), so
-  `footprint` is never empty. A cell is in at most one footprint by the majority rule, but a city's own `cell` may also
-  sit in a bigger neighbour's footprint.
-* **`districts`**: the MR's member districts from the OMB delineation (`cbsa_delineation`, list 1), the same list GDP is
-  summed over. Some may be outside the map's district list (none are, today).
-* **`pop_series`**: `{year (string): population}` for every year of the population-estimates vintage (2020 … latest,
-  `pep_population`), on today's metro borders. A year without an estimate is `null`; the whole field is `null` when the
-  MR is not in the estimates or its district list there differs from the delineation (the same guard as `growth`).
-  These are PEP numbers, so the latest year will not equal the ACS `population`.
-* **`ranks`**: rank among all cities in cities.json (metro and micro), 1 = highest, for `population`, `gdp`,
-  `gdp_per_capita` (`gdp / population`), `growth` (1 = fastest growing) and each yield key. `null` where the value is
-  null; non-null ranks are a permutation of 1..N, ties broken by population.
+* **`id`**: the **census state code with the city's own code** — `27-501300000` for an urban agglomeration,
+  `03-T800176` for a town. The UA code alone is not unique: only 61 distinct UA codes serve the 298 agglomerations
+  (`500400000` is Srinagar, Batala and Kozhikode), because the code numbers the agglomerations of one state from one.
+  The towns all carry the placeholder UA code `900000000` and are keyed by their town code instead. **No id is five
+  digits**: that shape is the US CBSA's, and this build has no metropolitan regions to number.
+* **`class`**: `UA` or `Town` — the census's own distinction between an urban agglomeration and a town that is a city
+  of its own right. The two are different things and the map keeps them apart.
+* **`states`**: the map's state abbreviations, from the districts the city lies in. A 2011 district that today straddles
+  a state line (Khammam, between Andhra Pradesh and Telangana) gives its city both.
+* **`footprint`**: the hexes that make up the city on the map (City view). An Indian land cell (`owner >= 0`) belongs to
+  a city when at least 4 of its 7 district samples (`_world.district_samples`) fall in that city's districts; a cell two
+  cities claim equally goes to the nearer one. The city's own `cell` is always included, even when it fails that test (a
+  banner cell nudged off the water, or moved because a bigger city holds it), so `footprint` is never empty.
+* **`districts`**: the districts the city lies in, as the map's own four-digit codes — the census's three-digit national
+  district code, mapped through `india_districts`. The districts come from the city's constituent rows, because an
+  agglomeration's own row carries `000` when it spans more than one district (12 do).
+* **`components`**: the towns the city is made of, as the census published them (name, people, district, town code).
+* **`pop_series`**: always `null`. India has one census (2011) and no population-estimates file, so no city has a
+  yearly series.
+* **`ranks`**: rank among all cities in cities.json, 1 = highest, for `population`, `gdp`, `gdp_per_capita`
+  (`gdp / population`), `growth` (1 = fastest growing) and each yield key. `null` where the value is null; non-null
+  ranks are a permutation of 1..N, ties broken by population.
 * **`peers`**: the 5 other cities whose population is closest to this one's, by ratio (|log(p / q)|), nearest first.
 
-**Growth** (cities, states and `nation.nation`): `growth = population(end) / population(2021) - 1`, a fraction
-(0.0174 = +1.74%), over `growth_years = [2021, end]`, where `end` equals nation.json `year` (the ACS year the panels
-show). Both populations come from one vintage of the Census population estimates (PEP, source `pep_population`), which
-estimates every year on the current (July 2023) metro delineations and with the same methods. So a city's growth is
-like for like: no district added or dropped between the two years (e.g. Chicago without Kenosha District in both years,
-Connecticut's planning regions back to 2020, renamed areas such as Kiryas Joel-Poughkeepsie-Newburgh), and no mix of
-estimate vintages. `population` itself stays the ACS 1-year total; the two are different estimates and will not
-divide exactly. The same `growth_years` is used in every file; it is null only when no estimates were fetched.
-`growth` is **null** (never a guess) when:
+**Positions.** A city is placed at the OpenStreetMap place that stands for it, matched by name against the `places`
+interim. Where the two publishers spell the same city differently — `Greater Mumbai` and `Mumbai`, `Gurgaon` and
+`Gurugram` — the **override table** in `pipeline/build/cities.py` (`POSITION_OVERRIDES`) says which OSM name to use; it
+is published with the data in the `_cities` interim, and it is the reason 57 cities are placed rather than matched. A
+city whose name matches nothing is placed at the centroid of its constituent towns, and a city with neither is dropped
+with a note. **No city is ever drawn at (0, 0).**
 
-* |growth| > 25% (a sanity cap; no area comes near it);
-* for cities: the MR is not in the PEP metro file, or its member districts there differ from the OMB delineation
-  the rest of the map uses (`cbsa_delineation`). See `pipeline/build/growth.py`.
+**Growth** (cities, states and `nation.nation`): `growth` and `growth_years` are **null** in this build. India has one
+census, 2011; no publisher publishes a city-level or state-level population series here, and the census's 2001 figures
+are not in this build, so there is no published rate to put in a window. A rate is never invented and never 0. The keys
+stay in the shape so the browser's panels do not have to special-case them.
 
 Currently every city, every state and the nation have a rate. `check` fails if a state or the nation has none while
 `growth_years` is set, if rows disagree on `growth_years`, or if it does not end at nation.json `year`.

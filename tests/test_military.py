@@ -158,14 +158,14 @@ def good_doc():
         "components": military.COMPONENTS,
         "installations": [{"id": "fort-usa", "name": "Fort", "component": "army", "joint": False, "status": "act",
                            "tier": "major", "area_km2": 500.0, "cells": [0, 1], "x": 5.0, "y": 5.0, "cell": 0,
-                           "district": "0101", "mr": "10000", "state": "UP"}],
+                           "district": "0101", "mr": "09-10000", "state": "UP"}],
         "ranges": [{"id": "fort-usa", "name": "Fort", "component": "army", "area_km2": 500.0, "cells": [0, 1],
                     "state": "UP", "installation": "fort-usa"}],
         "states": {"UP": {"personnel": {"active": {"army": 10, "total": 10}, "guard_reserve": {"total": None},
                                         "civilian": {"total": 3}, "total": 13},
                           "spending": {"total": 1.5e9, "pct_gdp": 0.02, "top_counties": [{"name": "A", "district": "0101"}]}}},
         "national": {"veterans": 1},
-        "cities": {"10000": {"tier": "fortress", "armed_forces": 100, "share": 0.05, "naval": False,
+        "cities": {"09-10000": {"tier": "fortress", "armed_forces": 100, "share": 0.05, "naval": False,
                              "installations": ["fort-usa"]}},
     }
 
@@ -197,8 +197,8 @@ class MilitaryCheckTest(unittest.TestCase):
             "range cells": lambda d: d["ranges"][0].update(cells=[5]),
             "pct_gdp": lambda d: d["states"]["UP"]["spending"].update(pct_gdp=2.5),
             "personnel": lambda d: d["states"]["UP"]["personnel"]["active"].update(army=-1),
-            "city tier": lambda d: d["cities"]["10000"].update(tier="castle"),
-            "city id": lambda d: d["cities"].update({"99999": d["cities"]["10000"]}),
+            "city tier": lambda d: d["cities"]["09-10000"].update(tier="castle"),
+            "city id": lambda d: d["cities"].update({"99999": d["cities"]["09-10000"]}),
             "dup id": lambda d: d["installations"].append(dict(d["installations"][0])),
         }
         for what, change in cases.items():

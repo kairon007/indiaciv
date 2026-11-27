@@ -348,11 +348,15 @@ def check_cities(r: Report, cities, ctx: dict | None, yield_keys=YIELD_KEYS) -> 
     dup = [i for i, k in ids.items() if k > 1]
     if dup:
         r.fail(f"cities.json: duplicate ids {_sample(dup)}")
-    # The MR id is still the shape docs/DATA_CONTRACTS.md gives cities.json (a 5-digit code);
-    # Plan 2 ports the cities builder and settles India's MR id shape with it.
-    bad_id = [c.get("id") for c in cities if not (isinstance(c.get("id"), str) and re.fullmatch(r"\d{5}", c["id"]))]
+    # India's city ids are the census state code with the city's own code: "27-501300000"
+    # for an urban agglomeration, "03-T800176" for a town. They are not the US CBSA's
+    # five-digit codes — that shape belonged to the metropolitan areas this build has none
+    # of (the Census of India publishes no metropolitan-region table). The ids have no
+    # fixed width; what they must be is unique (checked above) and non-empty.
+    bad_id = [c.get("id") for c in cities
+              if not (isinstance(c.get("id"), str) and re.fullmatch(r"\d{2}-\S+", c["id"]))]
     if bad_id:
-        r.fail(f"cities.json: ids must be 5-digit MR codes: {_sample(bad_id)}")
+        r.fail(f"cities.json: ids must be the census state code with the city's own code: {_sample(bad_id)}")
     pops = [c.get("population") for c in cities]
     if any(not is_num(p) or p <= 0 for p in pops):
         r.fail("cities.json: every city needs a positive population")

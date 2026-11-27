@@ -40,13 +40,13 @@ def dataset():
     city_ranks = {"population": 1, "gdp": 1, "gdp_per_capita": 2, "growth": 1,
                   **{k: (None if v is None else 1) for k, v in YIELDS.items()}}
     cities = [
-        {"id": "10000", "name": "Big", "full": "Big, UP", "states": ["UP"], "metro": True, "capital": True,
+        {"id": "09-10000", "name": "Big", "full": "Big, UP", "states": ["UP"], "metro": True, "capital": True,
          "x": 1.0, "y": 1.0, "cell": 0, **ECON, "districts": ["0101"], "footprint": [0, 1],
-         "pop_series": {"2020": 990, "2021": 995, "2025": 1020}, "ranks": city_ranks, "peers": ["10001"]},
-        {"id": "10001", "name": "Small", "full": "Small, UP", "states": ["UP"], "metro": False, "capital": False,
+         "pop_series": {"2020": 990, "2021": 995, "2025": 1020}, "ranks": city_ranks, "peers": ["09-10001"]},
+        {"id": "09-10001", "name": "Small", "full": "Small, UP", "states": ["UP"], "metro": False, "capital": False,
          "x": 40.0, "y": 40.0, "cell": 4, **ECON, "population": 10, "districts": ["0103"], "footprint": [3, 4],
          "pop_series": None, "ranks": {k: (None if v is None else (1 if k == "gdp_per_capita" else 2))
-                                       for k, v in city_ranks.items()}, "peers": ["10000"]},
+                                       for k, v in city_ranks.items()}, "peers": ["09-10000"]},
     ]
     # Two states, so ranks have an order to check. Yields: UP > MH except culture (null in both).
     ranks = {k: (None if v is None else 1) for k, v in YIELDS.items()}
@@ -75,7 +75,7 @@ def dataset():
     resources = {"types": [{"id": "nuclear", "name": "Nuclear", "category": "energy", "emoji": "*", "icon": "r-n", "color": "#e8d44d",
                             "unit": "MW", "description": "≥ 1 MW", "source": "census_2011"}],
                  "items": [{"type": "nuclear", "name": "P", "x": 5.0, "y": 5.0, "cell": 0, "value": 100, "detail": "",
-                            "state": "UP", "mr": "10000"}],
+                            "state": "UP", "mr": "09-10000"}],
                  "summary": {"note": "mapped sites only", "national": {"nuclear": {"count": 1, "value": 100, "unit": "MW"}},
                              "states": {"UP": {"nuclear": {"count": 1, "value": 100, "unit": "MW"}}}}}
     district_fields = [{"key": k, "label": k, "format": f, "unit": None, "higher_is": "neutral", "source": "census_2011",
@@ -83,7 +83,7 @@ def dataset():
                        for k, f in [("district_code", "text"), ("name", "text"), ("state", "text"), ("population", "int"),
                                     ("land_km2", "km2"), ("density", "float"), ("poverty", "pct"), ("mr", "text")]]
     districts = {"vintage": "Census 2011", "fields": district_fields, "columns": [f["key"] for f in district_fields],
-                 "rows": [["0101", "A District", "UP", 1000, 100.0, 10.0, 0.12, "10000"],
+                 "rows": [["0101", "A District", "UP", 1000, 100.0, 10.0, 0.12, "09-10000"],
                           ["0103", "B District", "UP", 2000, 50.0, 40.0, None, None]],
                  # India: the map is cut on the 2011 polygons, the table on today's
                  # districts, so every 2011 map district resolves through the crosswalk.
@@ -161,7 +161,7 @@ class CheckTest(unittest.TestCase):
             "relief on water": lambda w: w["world.json"]["relief"].__setitem__(2, 2),
             "pct over 100": lambda w: w["world.json"]["pct"]["crop"].__setitem__(0, 90),
             "cities unsorted": lambda w: w["cities.json"].reverse(),
-            "duplicate city id": lambda w: w["cities.json"][1].__setitem__("id", "10000"),
+            "duplicate city id": lambda w: w["cities.json"][1].__setitem__("id", "09-10000"),
             "bad yield key": lambda w: w["cities.json"][0].__setitem__("yields", {"food": 1}),
             "unemployment as percent": lambda w: w["states.json"][0].__setitem__("unemployment", 5.0),
             "state order": lambda w: w["states.json"].reverse(),
@@ -204,7 +204,7 @@ class CheckTest(unittest.TestCase):
             "district code not a string": lambda w: w["cities.json"][0].__setitem__("districts", [1001]),
             "pop_series negative": lambda w: w["cities.json"][0]["pop_series"].__setitem__("2021", -5),
             "pop_series bad year": lambda w: w["cities.json"][0]["pop_series"].__setitem__("y2", 5),
-            "peer is self": lambda w: w["cities.json"][0].__setitem__("peers", ["10000"]),
+            "peer is self": lambda w: w["cities.json"][0].__setitem__("peers", ["09-10000"]),
             "unknown peer": lambda w: w["cities.json"][0].__setitem__("peers", ["99999"]),
             "city ranks missing key": lambda w: w["cities.json"][0]["ranks"].pop("gdp_per_capita"),
             "city ranks against value": lambda w: (w["cities.json"][0]["ranks"].__setitem__("gdp_per_capita", 1),
@@ -245,7 +245,7 @@ class CheckTest(unittest.TestCase):
     def test_published_zero_is_a_note(self):
         web, interim = dataset()
         web["cities.json"][0]["yields"] = {**YIELDS, "food": 0}
-        interim["acs_1yr"] = {"data": {"mr": {"10000": {"C24030_004": 0.0, "C24030_031": 0.0}}}}
+        interim["acs_1yr"] = {"data": {"mr": {"09-10000": {"C24030_004": 0.0, "C24030_031": 0.0}}}}
         rep = self.run_check(web, interim)
         self.assertEqual(self.levels(rep, "WARN"), [])
         self.assertTrue(any("published as 0" in m for m in self.levels(rep, "NOTE")))
