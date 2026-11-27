@@ -17,10 +17,10 @@ India's own worker categories and MoSPI's state domestic product:
 | science | higher-education institutions (AISHE) — counts institutions, not research spending |
 | culture | religious composition (Census 2011 C-01) — composition, not attendance |
 
-**The unit of gold is `inr`.** The gate's `check_nation` still accepts only `workers` and
-`usd`, the US's units: whoever builds `nation.json` has to add `inr` to that list
-(`pipeline/check.py`, the `y["unit"] not in ("workers", "usd")` line) before the nation
-file's yields pass.
+**The unit of gold is `inr`.** The gate's `check_nation` accepts the US's units (`workers`
+and `usd`) **and** India's own — `inr` (rupees crore), `institutions` (a count of
+universities, colleges and schools) and `people` (a count of adherents) — so the nation
+file's yields pass as they are (`pipeline/check.py`, `YIELD_UNITS`).
 
 Tasks 5 to 9 read this file rather than spelling the yields out again, so the browser and
 the Almanac always describe exactly what was computed.
