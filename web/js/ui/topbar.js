@@ -23,7 +23,9 @@ export function renderTopbar(nation) {
   check();
   watchBarOverflow(document.getElementById("topbar"));
   const turn = document.getElementById("turn");
-  if (turn) turn.innerHTML = nation ? `Turn <b>${esc(nation.year ?? "")}</b> · ${esc(nation.vintage || "")}` : "";
+  // The data's vintage, not a turn: India's census is a fixed year with nothing to
+  // advance to, so there is no game year to show here.
+  if (turn) turn.innerHTML = nation ? esc(nation.vintage || "") : "";
 }
 
 // Phones scroll the whole bar sideways. Mark which ends have more to show (.more-l / .more-r) so CSS can fade

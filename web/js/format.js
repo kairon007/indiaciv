@@ -10,11 +10,18 @@ export function compact(n) {
 
 export const money = (n) => (n == null ? "–" : "$" + compact(n));
 export const dollars = (n) => (n == null ? "–" : "$" + Math.round(n).toLocaleString("en-US"));
+// Rupees. A yield that counts money in India carries the unit "inr": its gold is in
+// rupees crore, so the country is quoted in lakh crore and a state in crore.
+export const rupees = (n) => (n == null ? "–" : "₹" + int(n));
+export const rupeesCrore = (n) => (n == null ? "–" : n >= 1e5 ? `₹${compact(n / 1e5)} lakh crore` : `₹${int(n)} crore`);
+export const rupeesCroreExact = (n) => (n == null ? "–" : `₹${int(n)} crore`);
 export const int = (n) => (n == null ? "–" : Math.round(n).toLocaleString("en-US"));
 export const pct = (x, d = 1) => (x == null ? "–" : (x * 100).toFixed(d) + "%");
 
 export function yieldValue(y, v) {
-  return y.unit === "usd" ? money(v) : compact(v);
+  if (y.unit === "usd") return money(v);
+  if (y.unit === "inr") return rupeesCrore(v);
+  return compact(v);
 }
 
 export function popShort(n) {

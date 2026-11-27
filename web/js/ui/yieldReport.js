@@ -3,7 +3,7 @@
 //
 // The first half is pure data (statDefs, buildReport): plain objects from nation.json, states.json, cities.json and
 // lenses.json, no DOM, so it is easy to check from the console (`window.__app.reports`). The second half renders.
-import { compact, dollars, esc, int, money, pct } from "../format.js";
+import { compact, dollars, esc, int, money, pct, rupees, rupeesCrore, rupeesCroreExact } from "../format.js";
 import { hasIcon } from "../icons.js";
 import { icon, glyph } from "./icon.js";
 import { DISTRICT_ICON } from "./infoPanel.js";
@@ -44,10 +44,11 @@ export function count3(n) {
   return int(n);
 }
 
-// Formats a value of a stat ("usd" → $, "rate" → %, anything else → compact count).
+// Formats a value of a stat ("usd" → $, "inr" → ₹, "rate" → %, anything else → compact count).
 export function fmtStat(def, v) {
   if (!fin(v)) return "–";
   if (def.unit === "usd") return money(v);
+  if (def.unit === "inr") return rupeesCrore(v);
   if (def.unit === "rate") return pct(v);
   return compact(v);
 }
@@ -63,7 +64,7 @@ export function statDefs(nation) {
     yield: y,
     unit: y.unit,
     description: y.description || "",
-    source: y.key === "gold" ? nation.gdp_vintage || nation.vintage || "" : nation.vintage || "",
+    source: y.source || (y.key === "gold" ? nation.gdp_vintage || nation.vintage || "" : nation.vintage || ""),
     value: y.key === "gold" ? n.gdp ?? n.yields?.gold ?? null : n.yields?.[y.key] ?? null,
   }));
   return [
@@ -165,7 +166,7 @@ export function buildReport(key, { nation, states, cities, lenses, lensVintage }
 
   if (key === "population") reportPopulation(rep, n, st, metros);
   else if (key === "unemployment") reportUnemployment(rep, n, st, metros);
-  else if (def.unit === "usd") reportGold(rep, nation, n, st, metros);
+  else if (def.unit === "usd" || def.unit === "inr") reportGold(rep, nation, n, st, metros);
   else reportJobs(rep, def, nation, n, st, metros);
   return rep;
 }
@@ -229,12 +230,19 @@ function reportUnemployment(rep, n, st, metros) {
 
 function reportGold(rep, nation, n, st, metros) {
   const gdp = (o) => o.gdp ?? o.yields?.gold ?? null;
-  const pp = ratio(rep.total, n.population);
+  // The per-person figure. India's gold is in rupees crore, so the ratio of the two
+  // would be crore per person; the files publish the per-capita income in rupees.
+  const perCapita = (o) => (o.per_capita ?? ratio(gdp(o), o.population));
+  const inr = rep.def.unit === "inr";
+  const pp = inr ? n.per_capita : ratio(rep.total, n.population);
   // GDP and population can come from different years (the GDP series can lag the population figures): say which.
   const popYear = fin(nation.year) ? nation.year : null;
   const years = n.gdp_year && popYear && n.gdp_year !== popYear ? `${n.gdp_year} GDP ÷ ${popYear} residents` : "GDP ÷ residents";
-  if (pp != null) rep.context.push(`${money(pp)} per person (${years})`);
-  if (n.gdp_year) rep.context.push(`Year ${n.gdp_year}, current dollars`);
+  // The gold is in the country's own currency: rupees crore for India, dollars for the US.
+  const amount = inr ? rupeesCrore : money;
+  const exact = inr ? rupeesCroreExact : dollars;
+  if (pp != null) rep.context.push(`${inr ? rupees(pp) : money(pp)} per person (${years})`);
+  if (n.gdp_year) rep.context.push(`Year ${n.gdp_year}, current ${inr ? "prices" : "dollars"}`);
 
   const rows = Object.entries(n.gdp_by_industry || {})
     .filter(([, v]) => fin(v))
@@ -242,25 +250,27 @@ function reportGold(rep, nation, n, st, metros) {
     .map(([k, v]) => {
       const { label, full } = industryLabel(nation, k, true);
       const s = ratio(v, rep.total);
-      return { label, full, iconId: industryIcon(k), emoji: DISTRICT_ICON[k] || "•", value: v, text: money(v), sub: s != null ? pct(s) : "" };
+      return { label, full, iconId: industryIcon(k), emoji: DISTRICT_ICON[k] || "•", value: v, text: amount(v), sub: s != null ? pct(s) : "" };
     });
   if (rows.length) rep.breakdown = { title: "GDP by industry", groups: [{ rows }], collapseAfter: GDP_ROWS };
 
-  const perPerson = (o) => ratio(gdp(o), o.population);
+  const perPerson = (o) => perCapita(o);
   rep.boards.modes = [
-    { id: "abs", label: "Largest GDP", states: rank(st, gdp, { fmt: money, exact: dollars }), metros: rank(metros, gdp, { fmt: money, exact: dollars }) },
+    { id: "abs", label: "Largest GDP", states: rank(st, gdp, { fmt: amount, exact }), metros: rank(metros, gdp, { fmt: amount, exact }) },
     {
       id: "rel", label: "Per person", hint: `${years}; metros of ${compact(METRO_MIN)}+ people.`,
-      states: rank(st, perPerson, { fmt: money, exact: dollars }), metros: rank(metros, perPerson, { fmt: money, exact: dollars, min: METRO_MIN }),
+      states: rank(st, perPerson, { fmt: inr ? rupees : money, exact: inr ? rupees : dollars }), metros: rank(metros, perPerson, { fmt: inr ? rupees : money, exact: inr ? rupees : dollars, min: METRO_MIN }),
     },
   ];
 }
 
 function reportJobs(rep, def, nation, n, st, metros) {
   const key = def.key;
-  const nShare = ratio(rep.total, n.employed);
+  // A share of the employed only means something for a yield that counts people.
+  const people = def.unit === "workers";
+  const nShare = people ? ratio(rep.total, n.employed) : null;
   if (nShare != null) rep.context.push(`${pct(nShare)} of the ${compact(n.employed)} employed`);
-  const per1k = ratio(rep.total, n.population);
+  const per1k = people ? ratio(rep.total, n.population) : null;
   if (per1k != null) rep.context.push(`${Math.round(per1k * 1000)} per 1,000 residents`);
 
   const inds = Array.isArray(def.yield?.industries) ? def.yield.industries : [];
