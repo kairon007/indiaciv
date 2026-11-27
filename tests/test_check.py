@@ -66,7 +66,8 @@ def dataset():
     lenses = {"vintage": "Census 2011", "groups": [{"id": "people", "name": "People"}],
               "lenses": [{"id": "density", "group": "people", "name": "Population", "icon": "l-people", "emoji": "*",
                           "unit": "people / km²", "format": "float", "scale": "log", "domain": [1, 2000],
-                          "ramp": ["#000000", "#ffffff"], "higher_is": "neutral", "source": "census_2011", "description": "d",
+                          "ramp": ["#000000", "#ffffff"], "higher_is": "neutral", "source": "census_2011",
+                          "description": "d", "note": "The 2011 census.",
                           "values": [d0, d0, None, d1, d1, None]}]}
     sources = [{"id": "census_2011", "title": "Census of India", "publisher": "Census of India", "homepage": "h", "license": "pd",
                 "description": "d", "used_for": ["lenses"], "vintage": "2011",

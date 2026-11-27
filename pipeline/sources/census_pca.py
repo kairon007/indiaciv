@@ -63,6 +63,27 @@ def _rows_at(records: list[dict], level: str) -> list[dict]:
     return [r for r in records if r.get("Level") == level and r.get("TRU") == "Total"]
 
 
+def _split_population(records: list[dict]) -> tuple[dict[str, int | None], dict[str, int | None]]:
+    """The rural and the urban population of every district: the PCA's own halves.
+
+    The workbook prints each district three times -- Total, Rural and Urban -- and
+    the two halves add up to the total. The urban half is what the map's urbanisation
+    lens needs; a district with no town in it has an urban population of zero, which
+    the census prints and this keeps.
+    """
+    rural: dict[str, int | None] = {}
+    urban: dict[str, int | None] = {}
+    for row in records:
+        if row.get("Level") != "DISTRICT":
+            continue
+        code = _code(row.get("District"))
+        if row.get("TRU") == "Rural":
+            rural[code] = _count(row.get("TOT_P"))
+        elif row.get("TRU") == "Urban":
+            urban[code] = _count(row.get("TOT_P"))
+    return rural, urban
+
+
 def _count(text) -> int | None:
     """A count from the workbook; None where the cell is empty, never 0."""
     value = num(text)
@@ -94,7 +115,7 @@ def _sex_ratio(female: int | None, male: int | None) -> int | None:
     return round(female / male * 1000)
 
 
-def _district_row(row: dict, code: str) -> dict:
+def _district_row(row: dict, code: str, urban: int | None) -> dict:
     """One district's figures, in the shape the interim publishes them."""
     population = _count(row.get("TOT_P"))
     return {
@@ -102,6 +123,7 @@ def _district_row(row: dict, code: str) -> dict:
         "name": (row.get("Name") or "").strip(),
         "state_code": (row.get("State") or "").strip(),
         "population": population,
+        "population_urban": urban,
         "population_workers": _count(row.get("TOT_WORK_P")),
         "population_main_workers": _count(row.get("MAINWORK_P")),
         "population_cultivators": _count(row.get("MAIN_CL_P")),
@@ -131,6 +153,7 @@ def build_districts(records: list[dict]) -> list[dict]:
     rows = _rows_at(records, "DISTRICT")
     if len(rows) != DISTRICT_COUNT:
         raise RuntimeError(f"the workbook holds {len(rows)} districts, not {DISTRICT_COUNT}")
+    rural, urban = _split_population(records)
     districts, seen = [], set()
     for row in rows:
         code = _code(row.get("District"))
@@ -139,9 +162,30 @@ def build_districts(records: list[dict]) -> list[dict]:
         if code in seen:
             raise RuntimeError(f"district code {code} appears twice")
         seen.add(code)
-        districts.append(_district_row(row, code))
+        districts.append(_district_row(row, code, urban.get(code)))
     districts.sort(key=lambda d: d["code"])
     return districts
+
+
+def check_split(districts: list[dict], records: list[dict]) -> int:
+    """The rural and urban halves of every district against its own total.
+
+    The workbook prints each district three times, and the two halves add up to the
+    third. A difference means a row was read out of step, so it is reported.
+    """
+    rural, urban = _split_population(records)
+    difference = 0
+    for district in districts:
+        code = district["code"]
+        total = district["population"]
+        held = (rural.get(code) or 0) + (urban.get(code) or 0)
+        if total is None:
+            continue
+        if held != total:
+            print(f"    ! district {code} {district['name']}: its rural and urban halves hold {held}, "
+                  f"its total says {total} — a difference of {held - total:+d}")
+            difference += held - total
+    return difference
 
 
 def population_total(districts: list[dict]) -> int:
@@ -188,11 +232,12 @@ class CensusPca(Source):
         homepage="https://censusindia.gov.in/census.website/data/census-tables",
         license="Government work (Census of India); no use restrictions stated",
         description="The Census of India's own count of every district in 2011: its people, "
-                    "its households, its workers (main, marginal and non-workers) and its "
-                    "literacy. These are the figures of the census itself, not estimates of "
-                    "today, so every number carries the 2011 vintage.",
+                    "its households, its workers (main, marginal and non-workers), its "
+                    "literacy and the rural and urban halves of its population. These are "
+                    "the figures of the census itself, not estimates of today, so every "
+                    "number carries the 2011 vintage.",
         used_for=["District population", "District literacy and sex ratio", "District workers",
-                  "District households"],
+                  "District households", "District urbanisation"],
     )
 
     def fetch(self, force=False):
@@ -208,6 +253,9 @@ class CensusPca(Source):
         records = read_records(path)
         districts = build_districts(records)
         difference = check_populations(districts, records)
+        split = check_split(districts, records)
+        if split:
+            raise RuntimeError(f"the rural and urban halves of the districts differ from their totals by {split:+d}")
         print(f"    {len(districts)} districts, {population_total(districts):,} people"
               + ("" if not difference else f" — {difference:+d} against the national total"))
         return {
