@@ -177,6 +177,18 @@ class CrossCheckGuardTest(unittest.TestCase):
         self.assertEqual([m for lv, m in lines if lv == "FAIL"], [])
         self.assertTrue([m for lv, m in lines if lv == "NOTE" and "skipped" in m], lines)
 
+    def test_a_new_grid_with_broken_data_fails_loudly(self):
+        """Plan 3's 20 km grid is not this build's grid, but the data is still this build's."""
+        world = read("world.json")
+        world["grid"] = {"radius": 20.0, "cols": 90, "rows": 120}
+        self.write("world.json", world)
+        nation = read("nation.json")
+        nation["nation"]["population"] = None
+        self.write("nation.json", nation)
+        fails = [m for lv, m in crosschecks.check(self.dir) if lv == "FAIL"]
+        self.assertTrue(fails, "a build that lost the census's national total must fail, not go quiet")
+        self.assertTrue(any("this build's data with something missing" in m for m in fails), fails)
+
 
 class CrossCheckLabelsTest(unittest.TestCase):
     """A line has to say what it is: two of the eight are not independent comparisons."""

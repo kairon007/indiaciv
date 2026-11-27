@@ -427,20 +427,24 @@ def _check_no_zero_stand_in(world: dict, states: list[dict], districts: list[dic
 # ---------------------------------------------------------------- the gate's lines
 
 
-def _missing_markers(world: dict, nation: dict) -> list[str]:
-    """This build's content markers that the data does not carry.
+def _markers(world: dict, nation: dict) -> tuple[list[str], list[str]]:
+    """This build's content markers: the ones the data carries, and the ones it does not.
 
     The markers are the Census's own national total and the map's own 640 Census-2011
     districts: content, not geometry. A dataset that carries neither is somebody else's
     (the unit tests' synthetic one, say); a dataset that carries one of them and has
     lost the other is this build with broken data.
     """
-    missing = []
-    if (nation.get("nation") or {}).get("population") != BUILD_MARKERS["nation.json"][1]:
+    held, missing = [], []
+    if (nation.get("nation") or {}).get("population") == BUILD_MARKERS["nation.json"][1]:
+        held.append(f"{BUILD_MARKERS['nation.json'][0]} in nation.json")
+    else:
         missing.append(f"{BUILD_MARKERS['nation.json'][0]} in nation.json")
-    if len(world.get("districts") or []) != BUILD_MARKERS["world.json"][1]:
+    if len(world.get("districts") or []) == BUILD_MARKERS["world.json"][1]:
+        held.append(f"{BUILD_MARKERS['world.json'][0]} in world.json")
+    else:
         missing.append(f"{BUILD_MARKERS['world.json'][0]} in world.json")
-    return missing
+    return held, missing
 
 
 def check(web_dir) -> list[tuple[str, str]]:
@@ -448,17 +452,22 @@ def check(web_dir) -> list[tuple[str, str]]:
     web_dir = Path(web_dir)
     world = _read(web_dir / "world.json") or {}
     nation = _read(web_dir / "nation.json") or {}
-    missing = _missing_markers(world, nation)
+    held, missing = _markers(world, nation)
     if missing:
         grid = world.get("grid") or {}
         this_grid = not any(grid.get(k) != v for k, v in BUILD_GRID.items())
-        if this_grid or len(missing) < len(BUILD_MARKERS):
+        if this_grid:
             # This build's map, with data that no longer matches it. Skip the checks here
             # and the build would look green while eight cross-checks never ran.
             return [("FAIL", f"world.json is this build's {BUILD_GRID['cols']} × {BUILD_GRID['rows']} grid of "
                              f"{BUILD_GRID['radius']:.0f} km hexes, but the data does not carry "
                              f"{' or '.join(missing)} — the eight cross-checks cannot run, and skipping them "
                              f"would hide a broken build behind a note")]
+        if held:
+            # This build's data with something missing — not somebody else's dataset.
+            return [("FAIL", f"the data carries {' and '.join(held)} but not {' or '.join(missing)} — this is "
+                             f"this build's data with something missing, not another dataset, so the eight "
+                             f"cross-checks cannot run")]
         # Another dataset: not this build's data, so the checks do not apply to it.
         return [("NOTE", "the cross-checks are about this build's data (the Census of India's 2011 map: its "
                          "own national total and its own 640 Census-2011 districts); this dataset carries "
