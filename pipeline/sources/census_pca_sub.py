@@ -18,6 +18,7 @@ URLS = (
 SHEET = "Data"  # the workbook's populated worksheet; "Record Structure" is its data dictionary
 HEADER_CELL = "Level"
 SUBDISTRICT_COUNT = 5988
+STATE_COUNT = 35
 VINTAGE = "2011 census"
 
 
@@ -85,6 +86,57 @@ def check_subdistrict_totals(subdistricts: list[dict], records: list[dict]) -> i
     return difference
 
 
+def build_states(records: list[dict]) -> list[dict]:
+    """The workbook's own state totals — 35 states and union territories.
+
+    These are the published 2011 figures for each state, and they are what the
+    crosswalk builder reconciles today's districts against: the people of a
+    state today must add up to the state's own 2011 total. The workbook's India
+    row is not one of them; it is the country.
+    """
+    out = []
+    for row in records:
+        if row.get("Level") != "STATE" or row.get("TRU") != "Total":
+            continue
+        out.append({
+            "state_code": _code(row.get("State"), 2, "state"),
+            "name": (row.get("Name") or "").strip(),
+            "population": _count(row.get("TOT_P")),
+            "vintage": VINTAGE,
+        })
+    if len(out) != STATE_COUNT:
+        raise RuntimeError(f"the workbook holds {len(out)} state totals, not {STATE_COUNT}")
+    return sorted(out, key=lambda row: row["state_code"])
+
+
+def check_state_totals(states: list[dict], subdistricts: list[dict], records: list[dict]) -> int:
+    """Require each state's tehsils to add up to the state's published total."""
+    actual: dict[str, int] = {}
+    for row in subdistricts:
+        if row["population"] is not None:
+            actual[row["state_code"]] = actual.get(row["state_code"], 0) + row["population"]
+    difference = 0
+    for row in states:
+        published = row["population"]
+        held = actual.get(row["state_code"])
+        if published is None or held is None:
+            continue
+        delta = held - published
+        if delta:
+            print(f"    ! sub-districts of state {row['state_code']} hold {held}, the state row "
+                  f"says {published} — {delta:+d}")
+            difference += delta
+    india = [row for row in records if row.get("Level") == "India" and row.get("TRU") == "Total"]
+    if india:
+        published = _count(india[0].get("TOT_P"))
+        total = sum(row["population"] or 0 for row in states)
+        if published is not None and total != published:
+            print(f"    ! the {len(states)} state rows hold {total}, the India row says {published} "
+                  f"— {total - published:+d}")
+            difference += total - published
+    return difference
+
+
 class CensusPcaSub(Source):
     info = SourceInfo(
         id="census_pca_sub",
@@ -109,8 +161,11 @@ class CensusPcaSub(Source):
             raise FileNotFoundError(f"{FILE} is not cached – run: uv run python -m pipeline fetch census_pca_sub")
         records = read_records(path)
         subdistricts = build_subdistricts(records)
+        states = build_states(records)
         difference = check_subdistrict_totals(subdistricts, records)
+        difference += check_state_totals(states, subdistricts, records)
         if difference:
-            raise RuntimeError(f"sub-district totals differ from district totals by {difference:+d}")
+            raise RuntimeError(f"sub-district totals differ from the workbook's own totals by {difference:+d}")
         print(f"    {len(subdistricts)} sub-districts, {sum(d['population'] for d in subdistricts if d['population'] is not None):,} people")
-        return {"vintage": VINTAGE, "_files": [FILE], "subdistricts": subdistricts}
+        print(f"    {len(states)} state totals, {sum(s['population'] or 0 for s in states):,} people")
+        return {"vintage": VINTAGE, "_files": [FILE], "subdistricts": subdistricts, "states": states}

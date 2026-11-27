@@ -153,6 +153,32 @@ class ShapeIndex:
         return -1
 
 
+# --- measures ---------------------------------------------------------------
+
+
+def spherical_area_km2(rings: list[list[tuple[float, float]]]) -> float | None:
+    """Area of longitude/latitude polygon rings on a sphere, in km².
+
+    **The one place this formula lives.** The district builder measures the
+    Census 2011 boundary polygons with it, and the Local Government Directory
+    source measures its sub-district polygons with it; two copies of a formula
+    drift apart, and the drift shows up as a wrong number rather than as an
+    error. So there is one implementation, here, and both callers use it.
+
+    Shapefile rings use opposite winding for holes, so summing signed ring areas
+    preserves holes before taking the polygon's absolute area.
+    """
+    total = 0.0
+    for ring in rings:
+        if len(ring) < 3:
+            continue
+        signed = 0.0
+        for (lon0, lat0), (lon1, lat1) in zip(ring, ring[1:] + ring[:1]):
+            signed += math.radians(lon1 - lon0) * (math.sin(math.radians(lat0)) + math.sin(math.radians(lat1)))
+        total += signed
+    return abs(total) * R_EARTH_KM ** 2 / 2 if total else None
+
+
 # --- file formats -----------------------------------------------------------
 
 KML_NS = "{http://www.opengis.net/kml/2.2}"

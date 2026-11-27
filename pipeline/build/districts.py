@@ -39,14 +39,17 @@ not numbers, so nothing else in the project depends on the choice.
 attributed to today's districts like this, in order:
 
 1. **By code.** A current mandal that carries a 2011 sub-district code claims
-   that tehsil. Fourteen of the LGD's codes are demonstrably off by one (the
-   sub-districts of Kamrup, plus `Rangia Pt` and `Nari ADC`); where the
-   mandal's *name* identifies exactly one tehsil of the same district, the name
-   wins and the correction is printed.
+   that tehsil — but only if the code belongs to the mandal's **own state**. A
+   code that points at another state's tehsil is a publisher's slip, not a
+   join: it is rejected, printed with both states, and the mandal is treated as
+   carrying no code at all. Fourteen of the LGD's codes are demonstrably off by
+   one (the sub-districts of Kamrup, plus `Rangia Pt` and `Nari ADC`); where
+   the mandal's *name* identifies exactly one tehsil of the same district, the
+   name wins and the correction is printed.
 2. **By name.** A 2011 tehsil no current mandal claims is matched to a current
-   mandal of the same name, allowing for the publishers' spelling drift
-   (`Bharmour`/`Brahmaur`) and for the tags the LGD adds (`Circle`, `ADC`,
-   `HQ`, `(Pt)`).
+   mandal of the same name **in the same state**, allowing for the publishers'
+   spelling drift (`Bharmour`/`Brahmaur`) and for the tags the LGD adds
+   (`Circle`, `ADC`, `HQ`, `(Pt)`).
 3. **By the district that kept the code.** A 2011 tehsil merged into a larger
    current mandal has no name left to match. It belongs to the current district
    that continues its 2011 district — the district that inherited the 2011
@@ -58,8 +61,20 @@ attributed to today's districts like this, in order:
 A 2011 tehsil that today's districts *share* (the Census published the `(Pt)`
 parts of a shared tehsil as separate rows, one per 2011 district) is split
 between the current districts holding it — by the Census's own parts where they
-can be matched, otherwise in proportion to their mapped area — and the split is
-printed.
+can be matched, otherwise in proportion to their mapped area. The split is
+printed, and the **per-district shares** are published, so that a reader can
+see how much of a district's population is the Census's own figure and how much
+is an apportionment.
+
+**The per-state check.** The national total is not the only total that has to
+hold. The Census workbook publishes a 2011 total for each of its 35 states and
+union territories, and today's districts of a state must add up to the 2011
+total of the state they came from — undivided Andhra Pradesh for Telangana and
+Andhra Pradesh together, undivided Jammu & Kashmir for Jammu & Kashmir and
+Ladakh together, and the two states of Dadra & Nagar Haveli and Daman & Diu
+for their union territory. The build checks this against the workbook's own
+state rows and **fails** if a state does not add up, which is how a tehsil that
+crossed a state boundary would be caught.
 
 `null` never means `0`: a current district whose 2011 population cannot be
 assembled is published as `null`. Every figure here is a **2011 census** figure
@@ -77,10 +92,10 @@ table contract asks for the same number twice.
 
 from __future__ import annotations
 
-import math
-import re
 from collections import defaultdict
 
+from ..core.geo import spherical_area_km2
+from ..core.names import names_close, names_match, normalise, normalise_words, same_state
 from ..core.store import load_interim, save_interim, write_web
 from ..sources.india_boundaries import ABBR
 
@@ -89,84 +104,32 @@ PRODUCES = ["_districts", "districts.json"]
 VINTAGE = "2011 census; current district geography through 2024"
 CROSSWALK_TOLERANCE = 0  # every source figure is an integer Census count, so no rounding is justified
 NATIONAL_TOLERANCE = 0.001  # the plan's own national check: ±0.1%
-EARTH_RADIUS_KM = 6371.0088
 NATIONAL_POPULATION = 1210854977  # the Census 2011 national total, from the workbook's own India row
-
-# The tags the Local Government Directory adds to a sub-district's name, and the
-# words that carry no place. Dropping them makes a name match a match of the
-# place, not of the way it is written.
-NAME_NOISE = {
-    "PT", "PART", "HQ", "CIRCLE", "ADC", "EAC", "SDO", "TEHSIL", "TAHSIL", "TALUK",
-    "BLOCK", "MC", "M", "CORP", "CORPORATION", "WARD", "WARDS", "MUNICIPAL", "URBAN",
-    "RURAL", "TOWN", "AREA", "NOT", "UNDER", "ANY", "SUB", "DISTRICT",
-}
 
 # The states reorganised after 2011 number their districts from scratch, so that
 # no current code can ever be read as a different district's 2011 map code.
 REORGANISED_STATES = ("36", "37", "38", "39")
 
-# The only state name the two publishers spell differently.
-STATE_ALIASES = {"DADRA NAGAR HAVELI DAMAN DIU": "Dadra and Nagar Haveli and Daman and Diu"}
+# The Local Government Directory numbers the states after the 2011
+# reorganisation; the Census workbook numbers them before it. These four are the
+# only ones that differ, and they say which 2011 states a state's districts may
+# hold tehsils from — and, at the end of the build, which 2011 state totals
+# today's districts of each state must add up to.
+LGD_STATE_TO_2011 = {
+    "36": ("28",),      # Telangana was part of undivided Andhra Pradesh
+    "37": ("28",),      # Andhra Pradesh was part of undivided Andhra Pradesh
+    "38": ("01",),      # Ladakh was part of undivided Jammu & Kashmir
+    "39": ("25", "26"),  # Dadra & Nagar Haveli and Daman & Diu were two states
+}
+
+# The only state name the map's own table spells differently. (The alias table
+# that reconciles the two *publishers* is in `pipeline/core/names.py`.)
+STATE_ABBR_ALIASES = {"DADRA NAGAR HAVELI DAMAN DIU": "Dadra and Nagar Haveli and Daman and Diu"}
 
 
-def normalise(text: str) -> str:
-    """A name reduced to the words that identify the place."""
-    cleaned = re.sub(r"[^A-Z0-9]+", " ", str(text).upper())
-    return " ".join(word for word in cleaned.split() if word and word not in NAME_NOISE)
-
-
-def names_match(left: str, right: str) -> bool:
-    """True when two place names are the same name, allowing for spelling drift.
-
-    One publisher writes `Bharmour` where the other writes `Brahmaur`, and the
-    Census truncates long names at 40 characters. One character of difference is
-    accepted; more is not.
-    """
-    if left == right:
-        return True
-    if not left or not right:
-        return False
-    if left.startswith(right) or right.startswith(left):
-        return True
-    if abs(len(left) - len(right)) > 1:
-        return False
-    if len(left) == len(right):
-        return sum(1 for a, b in zip(left, right) if a != b) <= 1
-    shorter, longer = (left, right) if len(left) < len(right) else (right, left)
-    return any(longer[:i] + longer[i + 1:] == shorter for i in range(len(longer)))
-
-
-def names_close(left: str, right: str) -> bool:
-    """True when two place names differ by at most one character.
-
-    Stricter than `names_match`: no prefix is accepted, so `Rajnagar` is not
-    `Rajnagar East` and `Kalyanpur` is not `Kalyanpur Champara`.
-    """
-    if left == right:
-        return True
-    if not left or not right or abs(len(left) - len(right)) > 1:
-        return False
-    if len(left) == len(right):
-        return sum(1 for a, b in zip(left, right) if a != b) <= 1
-    shorter, longer = (left, right) if len(left) < len(right) else (right, left)
-    return any(longer[:i] + longer[i + 1:] == shorter for i in range(len(longer)))
-
-
-def spherical_area_km2(rings: list[list[tuple[float, float]]]) -> float | None:
-    """Area of longitude/latitude polygon rings on a sphere, in km².
-
-    Shapefile rings use opposite winding for holes, so summing signed ring areas
-    preserves holes before taking the polygon's absolute area.
-    """
-    total = 0.0
-    for ring in rings:
-        if len(ring) < 3:
-            continue
-        signed = 0.0
-        for (lon0, lat0), (lon1, lat1) in zip(ring, ring[1:] + ring[:1]):
-            signed += math.radians(lon1 - lon0) * (math.sin(math.radians(lat0)) + math.sin(math.radians(lat1)))
-        total += signed
-    return abs(total) * EARTH_RADIUS_KM ** 2 / 2 if total else None
+def _states_of(lgd_state: str) -> tuple[str, ...]:
+    """The 2011 state codes today's districts of an LGD state may hold tehsils from."""
+    return LGD_STATE_TO_2011.get(lgd_state, (lgd_state,))
 
 
 def _field(key, label, fmt, unit, source, description):
@@ -201,10 +164,13 @@ def fields() -> list[dict]:
                "Reconstructed 2011 census population divided by the district's area."),
         _field("since", "Present form since", "int", "year", "district_changes",
                "Year the district took its present form; null where the source does not state one."),
-        _field("crosswalk", "Crosswalk rule", "text", None, "district_changes",
-               "Rule used to reconcile this current district to the 2011 map; null when unchanged."),
-        _field("mr", "Metropolitan region", "text", None, "district_changes",
-               "null until the metropolitan-region build."),
+        _field("crosswalk", "Crosswalk rule", "text", None, "lgd_subdistricts",
+               "Rule used to reconcile this current district to the 2011 map, read off the Local "
+               "Government Directory's current membership against the Census's 2011 districts; null "
+               "when the district is unchanged since 2011."),
+        _field("mr", "Metropolitan region", "text", None, "census_ua",
+               "Metropolitan region id, null until the metropolitan-region build; the ids are the "
+               "metropolitan regions published in cities.json."),
     ]
 
 
@@ -239,7 +205,7 @@ def _build_tehsils(rows: list[dict]) -> dict:
     return tehsils
 
 
-def _resolve_mandal_codes(current, rows_by_code, rows_by_district) -> tuple[dict, list]:
+def _resolve_mandal_codes(current, rows_by_code, rows_by_district) -> tuple[dict, list, list]:
     """The 2011 sub-district code of every current mandal that carries one.
 
     The LGD's codes are the Census's own sub-district codes, but fourteen of them
@@ -247,10 +213,17 @@ def _resolve_mandal_codes(current, rows_by_code, rows_by_district) -> tuple[dict
     Where the mandal's *name* identifies exactly one tehsil of the same district
     and that tehsil is not the one the code points at, the name wins and the
     correction is recorded.
+
+    A code that points at **another state's** tehsil is not an off-by-one: it is
+    a publisher's slip, and joining on it would move one state's people into a
+    neighbouring state. Such a code is rejected — the mandal keeps no code, and
+    the rejection is recorded and printed with both states.
     """
     codes: dict[int, str | None] = {}
     corrections: list[tuple] = []
+    rejected: list[dict] = []
     for district in current.values():
+        allowed = set(_states_of(district["state_code"]))
         for mandal in district["mandals"]:
             raw = mandal["sdtcode11"]
             if len(raw) != 5 or raw == "00000":
@@ -260,6 +233,18 @@ def _resolve_mandal_codes(current, rows_by_code, rows_by_district) -> tuple[dict
             rows = rows_by_code.get(code, [])
             if not rows:
                 codes[id(mandal)] = None
+                continue
+            states = {row["state_code"] for row in rows}
+            if not states <= allowed:
+                codes[id(mandal)] = None
+                rejected.append({
+                    "district": district["name"],
+                    "mandal": mandal["sdtname"],
+                    "code": code,
+                    "tehsil": rows[0]["name"],
+                    "held_states": sorted(states),
+                    "holder_state": district["state_code"],
+                })
                 continue
             name = normalise(mandal["sdtname"])
             if any(names_match(name, normalise(row["name"])) for row in rows):
@@ -276,7 +261,7 @@ def _resolve_mandal_codes(current, rows_by_code, rows_by_district) -> tuple[dict
                                      candidates[0]["subdistrict_code"], candidates[0]["name"]))
             else:
                 codes[id(mandal)] = code
-    return codes, corrections
+    return codes, corrections, rejected
 
 
 def _mint_codes(current: dict, map_codes: dict[str, str]) -> dict:
@@ -318,7 +303,7 @@ def _state_abbreviation(state_name: str) -> str | None:
     for name, abbreviation in ABBR.items():
         if normalise(name) == normalise(state_name):
             return abbreviation
-    alias = STATE_ALIASES.get(normalise(state_name))
+    alias = STATE_ABBR_ALIASES.get(normalise(state_name))
     return ABBR.get(alias) if alias else None
 
 
@@ -329,19 +314,15 @@ def _since_years(changes, current, published) -> dict:
     a district created after 2011 takes the year it was created, and a district
     renamed since takes the year of the rename. Everything else stays null —
     the tables match on names, and a name is not proof of a district.
-    """
-    def flat(text):
-        return re.sub(r"[^A-Z0-9]+", " ", str(text).upper()).strip()
 
+    The state is compared **exactly**, after the alias table has resolved the
+    two publishers' different spellings: a substring is not a state.
+    """
     def as_year(value):
         try:
             return int(float(value))
         except (TypeError, ValueError):
             return None
-
-    def same_state(row_state, state):
-        left, right = flat(row_state), flat(state)
-        return left == right or left in right or right in left
 
     created: dict[tuple[str, str], int] = {}
     for row in changes["tables"]["New_districts_created_1951_to_2024.csv"]:
@@ -349,7 +330,7 @@ def _since_years(changes, current, published) -> dict:
         name = row.get("New District")
         if not name or year is None or year > 2024:
             continue
-        created[(flat(name), flat(row.get("State/UT", "")))] = year
+        created[(normalise_words(name), normalise_words(row.get("State/UT", "")))] = year
     renamed: dict[tuple[str, str], int] = {}
     for row in changes["tables"]["District_name_changes_1951_to_2021.csv"]:
         year = as_year(row.get("Year"))
@@ -357,15 +338,15 @@ def _since_years(changes, current, published) -> dict:
         new = row.get("New Name")
         if not old or not new or year is None:
             continue
-        renamed[(flat(old), flat(new))] = year
+        renamed[(normalise_words(old), normalise_words(new))] = year
 
     years: dict = {}
     for key, district in current.items():
-        name = flat(district["name"])
-        state = flat(district["state_name"])
+        name = normalise_words(district["name"])
+        state = district["state_name"]
         old = published.get(district["lgd_code"], {}).get("name")
-        if old and flat(old) != name:
-            year = renamed.get((flat(old), name))
+        if old and normalise_words(old) != name:
+            year = renamed.get((normalise_words(old), name))
             if year is not None:
                 years[key] = year
                 continue
@@ -412,13 +393,14 @@ def _attribute(current, tehsils, claims, successors, mandals_by_name, inherited,
         if exact is not None:
             allocation[key] = exact
             shared.append({"tehsil": key[1], "name": tehsil["name"], "population": tehsil["population"],
-                           "districts": sorted({holder for holder, _ in exact}),
-                           "rule": "split by the Census's own parts"})
+                           "holders": exact, "claimants": len(claimants),
+                           "rule": "split by the Census's own parts", "approximate": False})
             continue
         parts = _split_by_area(tehsil, claimants)
         allocation[key] = parts
         shared.append({"tehsil": key[1], "name": tehsil["name"], "population": tehsil["population"],
-                       "districts": sorted({holder for holder, _ in parts}), "rule": "split by mapped area"})
+                       "holders": parts, "claimants": len(claimants),
+                       "rule": "split by mapped area", "approximate": True})
 
     # Second look: the two publishers spell some places differently, so a tehsil
     # no rule placed is compared with every mandal of its district, allowing for
@@ -491,6 +473,9 @@ def _claimants_for(tehsil, tehsil_key, claims, successors, mandals_by_name, curr
     every = mandals_by_name.get(name, [])
     state = next((state_of.get(district) for district in sorted(tehsil["districts"])
                   if state_of.get(district)), None)
+    # A name is only this tehsil's name in its own state. Two states can carry
+    # the same name — `Piprasi` is a tehsil of Uttar Pradesh and of Bihar — and
+    # matching across the border would move a state's people to a neighbour.
     named = [pair for pair in every if state is None or current[pair[0]]["state_code"] == state]
     if len(named) == 1:
         return named, "name"
@@ -501,8 +486,6 @@ def _claimants_for(tehsil, tehsil_key, claims, successors, mandals_by_name, curr
         if _match_rows(tehsil, named, inherited, keeping_codes):
             return named, "name, matched to the Census's own parts"
         return [], "several districts claim this name"
-    if len(every) == 1:
-        return every, "name"
     if len(holders) == 1:
         return [(next(iter(holders)), None)], "merged into the district that kept the 2011 code"
     absorbing = [holder for holder in holders
@@ -610,8 +593,12 @@ def _areas_for(current, map_area, map_codes, mandal_codes, rows_by_code, sources
     return areas
 
 
-def _loud_report(rows, unplaced, merged, shared, population, corrections) -> None:
+def _loud_report(rows, unplaced, merged, shared, population, corrections, rejected) -> None:
     """Print every reconciliation problem. Nothing here is averaged away."""
+    for item in rejected:
+        print(f"    ! rejected a cross-state LGD code: {item['district']} {item['mandal']!r} carries "
+              f"code {item['code']}, a 2011 tehsil of {item['held_states']} ({item['tehsil']!r}) and not "
+              f"of its own state {item['holder_state']}; the mandal keeps no code")
     for correction in corrections:
         print(f"    ! corrected an off-by-one LGD code: {correction[0]} {correction[1]!r} "
               f"code {correction[2]} -> {correction[3]} ({correction[4]!r})")
@@ -622,9 +609,11 @@ def _loud_report(rows, unplaced, merged, shared, population, corrections) -> Non
         print(f"    ~ merged 2011 tehsil {item['tehsil']} {item['name']!r}: {item['population']:,} people "
               f"of 2011 district(s) {item['districts']} ({item['rule']})")
     for item in shared:
-        if len(item["districts"]) > 1:
-            print(f"    ~ shared 2011 tehsil {item['tehsil']} {item['name']!r}: {item['population']:,} people "
-                  f"split between {item['districts']} ({item['rule']})")
+        claimants = ", ".join(f"{code} ({item['shares'][code]:,})" for code in item["districts"])
+        how = "approximate" if item["approximate"] else "exact"
+        print(f"    ~ shared 2011 tehsil {item['tehsil']} {item['name']!r}: {item['population']:,} people "
+              f"claimed by {item['claimants']} current mandals, split between {claimants} — "
+              f"{item['rule']} ({how})")
     total = sum(population.values())
     difference = NATIONAL_POPULATION - total
     share = difference / NATIONAL_POPULATION
@@ -649,10 +638,44 @@ def _loud_report(rows, unplaced, merged, shared, population, corrections) -> Non
     print(f"    {len(differing)} of {len(rows)} districts differ from their 2011 source district's published figure")
 
 
+def _check_state_totals(current, population, states_2011) -> None:
+    """Today's districts of a state must add up to the 2011 total of the state they came from.
+
+    The Census workbook publishes a 2011 total for each of its 35 states and union
+    territories. Today's districts are checked against those totals, not against
+    each other: undivided Andhra Pradesh for Telangana and Andhra Pradesh
+    together, undivided Jammu & Kashmir for Jammu & Kashmir and Ladakh together,
+    and the two states of Dadra & Nagar Haveli and Daman & Diu for their union
+    territory. A tehsil that crossed a state boundary shows up here as a state
+    that does not add up, and the build fails rather than publishing it.
+    """
+    held: dict[str, int] = defaultdict(int)
+    for key, people in population.items():
+        held[current[key]["state_code"]] += people
+    groups: dict[tuple[str, ...], set[str]] = {}
+    for district in current.values():
+        groups.setdefault(_states_of(district["state_code"]), set()).add(district["state_code"])
+    for census_states, lgd_states in sorted(groups.items()):
+        actual = sum(held.get(state, 0) for state in lgd_states)
+        published = sum(states_2011.get(code, 0) for code in census_states)
+        if actual != published:
+            raise RuntimeError(
+                f"today's districts of {', '.join(sorted(lgd_states))} hold {actual:,} people against the "
+                f"Census 2011 total of {published:,} for {', '.join(census_states)} — a difference of "
+                f"{actual - published:+,}. A tehsil has crossed a state boundary; nothing is averaged away."
+            )
+    print(f"    per-state check: {len(groups)} state groups add up to the Census's own 2011 state totals exactly")
+
+
 def build() -> None:
     map_districts = load_interim("india_districts")["districts"]
     pca = load_interim("census_pca")["districts"]
-    subdistricts = load_interim("census_pca_sub")["subdistricts"]
+    pca_sub = load_interim("census_pca_sub")
+    subdistricts = pca_sub["subdistricts"]
+    if not pca_sub.get("states"):
+        raise RuntimeError("the census_pca_sub interim holds no state totals — re-run it: "
+                           "uv run python -m pipeline process census_pca_sub")
+    states_2011 = {row["state_code"]: row["population"] for row in pca_sub["states"]}
     features = load_interim("lgd_subdistricts")["subdistricts"]
     changes = load_interim("district_changes")
 
@@ -668,7 +691,7 @@ def build() -> None:
         rows_by_district[row["district_code"]].append(row)
     tehsils = _build_tehsils(subdistricts)
 
-    mandal_codes, corrections = _resolve_mandal_codes(current, rows_by_code, rows_by_district)
+    mandal_codes, corrections, rejected = _resolve_mandal_codes(current, rows_by_code, rows_by_district)
 
     claims: dict[str, list] = defaultdict(list)
     for key, district in current.items():
@@ -708,11 +731,13 @@ def build() -> None:
                                                        keeping_codes, state_of)
 
     population: dict = defaultdict(int)
-    tehsils_of: dict = defaultdict(list)
+    # A tehsil split between two mandals of the same district is one tehsil of
+    # that district, not two: the list is a set, so it is published once.
+    tehsils_of: dict = defaultdict(set)
     for key, parts in allocation.items():
         for holder, share in parts:
             population[holder] += share
-            tehsils_of[holder].append(key)
+            tehsils_of[holder].add(key)
 
     # The 2011 districts every current district inherits from.
     sources_of: dict[tuple[str, str], set] = defaultdict(set)
@@ -725,6 +750,36 @@ def build() -> None:
     codes_by_district = _mint_codes(current, map_codes)
     areas = _areas_for(current, map_area, map_codes, mandal_codes, rows_by_code, sources_of)
     since = _since_years(changes, current, published)
+
+    # The shared tehsils, with the share each district holds — so that a reader
+    # can see how much of a district's population is the Census's own figure and
+    # how much is an apportionment of a tehsil the districts share.
+    shared_published: list[dict] = []
+    approximate_of: dict = defaultdict(set)
+    holder_of_code = {code: holder for holder, code in codes_by_district.items()}
+    for item in shared:
+        shares: dict[str, int] = {}
+        for holder, share in item["holders"]:
+            code = codes_by_district[holder]
+            shares[code] = shares.get(code, 0) + share
+        # A district is marked when an area-proportional split gave it only
+        # *part* of the tehsil: that part of its population is an apportionment.
+        # A tehsil split between two mandals of the same district leaves that
+        # district's population exact, so it is not marked.
+        if item["approximate"]:
+            for code, share in shares.items():
+                if share < item["population"]:
+                    approximate_of[holder_of_code[code]].add(item["tehsil"])
+        shared_published.append({
+            "tehsil": item["tehsil"],
+            "name": item["name"],
+            "population": item["population"],
+            "districts": sorted(shares),
+            "shares": dict(sorted(shares.items())),
+            "claimants": item["claimants"],
+            "rule": item["rule"],
+            "approximate": item["approximate"],
+        })
 
     rows = []
     crosswalk_rows = []
@@ -761,6 +816,7 @@ def build() -> None:
             "tehsils": sorted([[tehsils[t]["rows"][0][field]
                                 for field in ("state_code", "district_code", "subdistrict_code")]
                                for t in tehsils_of[key]]),
+            "approximate_tehsils": sorted(approximate_of.get(key, [])),
             "rule": rule,
             "source": "Local Government Directory 2024 sub-districts (CC0); Census of India, basic "
                       "population figures 2011",
@@ -768,10 +824,12 @@ def build() -> None:
         for source in source_maps:
             reverse[source].append(code)
 
-    _loud_report(rows, unplaced, merged, shared, population, corrections)
+    _check_state_totals(current, population, states_2011)
+    _loud_report(rows, unplaced, merged, shared_published, population, corrections, rejected)
 
     crosswalk = {"rows": crosswalk_rows, "reverse": {key: sorted(value) for key, value in reverse.items()},
-                 "unplaced_tehsils": unplaced, "merged_tehsils": merged, "shared_tehsils": shared}
+                 "unplaced_tehsils": unplaced, "merged_tehsils": merged, "shared_tehsils": shared_published,
+                 "rejected_tehsil_codes": rejected}
     save_interim("district_crosswalk", {"vintage": VINTAGE, **crosswalk}, vintage=VINTAGE)
     payload = {"vintage": VINTAGE, "districts": rows, "crosswalk": crosswalk}
     save_interim("_districts", payload, vintage=VINTAGE)

@@ -41,42 +41,27 @@ archives only. When `bsdtar` is missing this source fails loudly and names it.
 from __future__ import annotations
 
 import json
-import math
 import shutil
 import subprocess
 
+from ..core.geo import geojson_rings, spherical_area_km2
 from ..core.source import Source, SourceInfo
 
 FILE = "LGD_Subdistricts.geojsonl.7z"
 URL = "https://github.com/yashveeeeeeer/india-geodata/releases/download/admin/subdistricts/LGD_Subdistricts.geojsonl.7z"
 VINTAGE = "Local Government Directory 2024 sub-district boundaries (DataMeet redistribution)"
 BSDTAR = "bsdtar"
-EARTH_RADIUS_KM = 6371.0088
 
 
 def polygon_area_km2(geometry: dict) -> float | None:
     """Area of a GeoJSON Polygon/MultiPolygon on a sphere, in km².
 
-    GeoJSON winds an exterior ring counter-clockwise and its holes clockwise, so
-    summing the signed ring areas and taking the absolute value keeps the holes
-    subtracted. Null for a geometry without rings.
+    The formula itself lives in `pipeline/core/geo.py`, which the district
+    builder measures the Census polygons with too — one formula, one place.
     """
-    if not geometry:
+    if not geometry or not geometry.get("coordinates"):
         return None
-    kind, coordinates = geometry.get("type"), geometry.get("coordinates") or []
-    polygons = [coordinates] if kind == "Polygon" else coordinates if kind == "MultiPolygon" else []
-    total = 0.0
-    for polygon in polygons:
-        for ring in polygon:
-            if len(ring) < 3:
-                continue
-            signed = 0.0
-            for (lon0, lat0), (lon1, lat1) in zip(ring, ring[1:] + ring[:1]):
-                signed += math.radians(lon1 - lon0) * (
-                    math.sin(math.radians(lat0)) + math.sin(math.radians(lat1))
-                )
-            total += signed
-    return abs(total) * EARTH_RADIUS_KM ** 2 / 2 if total else None
+    return spherical_area_km2(geojson_rings(geometry))
 
 
 def read_features(path) -> list[dict]:

@@ -7,18 +7,26 @@ too, when it has been built (`uv run python -m pipeline build districts`).
 
 import json
 import unittest
+from collections import defaultdict
+from pathlib import Path
 
 from pipeline.build.districts import (
     CROSSWALK_TOLERANCE,
     NATIONAL_POPULATION,
     _attribute,
+    _check_state_totals,
     _mint_codes,
+    _resolve_mandal_codes,
+    _states_of,
     names_close,
     names_match,
     normalise,
     spherical_area_km2,
 )
+from pipeline.core.names import normalise_state, same_state
 from pipeline.core.paths import WEB_DATA
+
+INTERIM = Path(__file__).resolve().parents[1] / "data" / "interim"
 
 
 def _mandal(name, code="", area=100.0):
@@ -162,6 +170,137 @@ class DistrictCodeTest(unittest.TestCase):
         self.assertNotIn(codes[("01", "701")], {"0101", "0102"})
 
 
+class CrossStateJoinTest(unittest.TestCase):
+    """A code that points at another state's tehsil is not a join."""
+
+    def _fixture(self, holder_state="09"):
+        mandal = _mandal("Piprasi", "01020")
+        current = {(holder_state, "189"): _district(holder_state, "189", "Kushi Nagar", [mandal])}
+        rows_by_code = {"1020": [_row("10", "203", "1020", "Piprasi", 38592)]}
+        return current, rows_by_code, {}
+
+    def test_a_code_of_another_state_is_rejected(self):
+        current, rows_by_code, rows_by_district = self._fixture()
+        codes, corrections, rejected = _resolve_mandal_codes(current, rows_by_code, rows_by_district)
+        mandal = current[("09", "189")]["mandals"][0]
+        self.assertIsNone(codes[id(mandal)], "a Bihar tehsil must not be claimed by a Uttar Pradesh mandal")
+        self.assertEqual(corrections, [])
+        self.assertEqual(len(rejected), 1)
+        self.assertEqual(rejected[0]["code"], "1020")
+        self.assertEqual(rejected[0]["held_states"], ["10"])
+        self.assertEqual(rejected[0]["holder_state"], "09")
+
+    def test_a_code_of_the_mandals_own_state_is_kept(self):
+        current, rows_by_code, rows_by_district = self._fixture(holder_state="10")
+        codes, corrections, rejected = _resolve_mandal_codes(current, rows_by_code, rows_by_district)
+        mandal = current[("10", "189")]["mandals"][0]
+        self.assertEqual(codes[id(mandal)], "1020")
+        self.assertEqual(rejected, [])
+
+    def test_the_reorganised_states_map_to_their_2011_states(self):
+        self.assertEqual(_states_of("36"), ("28",))
+        self.assertEqual(_states_of("37"), ("28",))
+        self.assertEqual(_states_of("38"), ("01",))
+        self.assertEqual(_states_of("39"), ("25", "26"))
+        self.assertEqual(_states_of("09"), ("09",))
+
+
+class StateTotalTest(unittest.TestCase):
+    """Today's districts of a state must add up to the 2011 total of their state."""
+
+    def test_a_state_that_does_not_add_up_fails_the_build(self):
+        current = {("09", "189"): _district("09", "189", "Kushi Nagar", [])}
+        with self.assertRaises(RuntimeError) as caught:
+            _check_state_totals(current, {("09", "189"): 100}, {"09": 200})
+        self.assertIn("09", str(caught.exception))
+
+    def test_the_states_that_do_add_up_pass(self):
+        current = {("01", "001"): _district("01", "001", "Kupwara", []),
+                   ("38", "001"): _district("38", "001", "Leh", [])}
+        _check_state_totals(current, {("01", "001"): 60, ("38", "001"): 40}, {"01": 100})
+
+    def test_the_whole_country_is_one_group_of_states(self):
+        current = {("09", "189"): _district("09", "189", "Kushi Nagar", [])}
+        _check_state_totals(current, {("09", "189"): 100}, {"09": 100, "02": 50})
+
+
+class SharedTehsilTest(unittest.TestCase):
+    """A tehsil today's districts share publishes who holds how much of it."""
+
+    def _fixture(self):
+        alpha = _mandal("Alpha North", "00001")
+        beta = _mandal("Beta South", "00002")
+        gamma = _mandal("Gamma", "00003")
+        current = {
+            ("01", "001"): _district("01", "001", "Alpha", [alpha]),
+            ("01", "002"): _district("01", "002", "Beta", [beta, gamma]),
+        }
+        tehsils = {
+            ("tehsil", "00003"): {"population": 50, "name": "Gamma",
+                                  "rows": [_row("01", "001", "00003", "Gamma", 30),
+                                           _row("01", "002", "00003", "Gamma", 20)],
+                                  "districts": {"001", "002"}},
+        }
+        claims = {"00003": [(("01", "001"), alpha), (("01", "002"), gamma)]}
+        successors = {"001": {("01", "001")}, "002": {("01", "002")}}
+        inherited = {("01", "001"): {"001"}, ("01", "002"): {"002"}}
+        mandals_by_name = {"GAMMA": [(("01", "002"), gamma)]}
+        mandals = [(("01", "001"), alpha), (("01", "002"), beta), (("01", "002"), gamma)]
+        keeping_codes = {"001": {("01", "001")}, "002": {("01", "002")}}
+        state_of = {"001": "01", "002": "01"}
+        return current, tehsils, claims, successors, mandals_by_name, inherited, mandals, keeping_codes, state_of
+
+    def test_a_tehsil_shared_by_the_censuss_own_parts_is_exact(self):
+        allocation, unplaced, merged, shared = _attribute(*self._fixture())
+        self.assertEqual(len(shared), 1)
+        item = shared[0]
+        self.assertEqual(item["rule"], "split by the Census's own parts")
+        self.assertFalse(item["approximate"])
+        self.assertEqual(sum(share for _, share in item["holders"]), item["population"])
+
+    def test_a_tehsil_shared_without_the_censuss_parts_is_approximate(self):
+        fixture = list(self._fixture())
+        current, tehsils, claims, successors, mandals_by_name, inherited, mandals, keeping, state_of = fixture
+        # Without a second row for the Census's own parts, the split can only be
+        # made in proportion to the claimants' mapped area.
+        tehsils[("tehsil", "00003")]["rows"] = [_row("01", "001", "00003", "Gamma", 50)]
+        allocation, unplaced, merged, shared = _attribute(*fixture)
+        item = shared[0]
+        self.assertEqual(item["rule"], "split by mapped area")
+        self.assertTrue(item["approximate"])
+        self.assertEqual(sum(share for _, share in item["holders"]), item["population"])
+
+
+class StateNameTest(unittest.TestCase):
+    """A state is the same state by name, not by substring."""
+
+    def test_the_two_publishers_spellings_are_the_same_state(self):
+        self.assertTrue(same_state("Jammu and Kashmir", "JAMMU & KASHMIR"))
+        self.assertTrue(same_state("Dadra and Nagar Haveli", "DADRA,NAGAR HAVELI,DAMAN & DIU"))
+        self.assertTrue(same_state("Daman and Diu", "DADRA,NAGAR HAVELI,DAMAN & DIU"))
+        self.assertTrue(same_state("Andaman and Nicobar Islands", "ANDAMAN & NICOBAR"))
+
+    def test_a_substring_is_not_a_state(self):
+        self.assertFalse(same_state("Goa", "Goa and Daman"))
+        self.assertFalse(same_state("Assam", "Assam Pradesh"))
+
+    def test_the_alias_table_resolves_the_spelling(self):
+        self.assertEqual(normalise_state("Jammu and Kashmir"), "JAMMU KASHMIR")
+        self.assertEqual(normalise_state("JAMMU & KASHMIR"), "JAMMU KASHMIR")
+
+
+class OneImplementationTest(unittest.TestCase):
+    """The area formula and the name rules each live in exactly one place."""
+
+    def test_the_builders_use_the_shared_implementations(self):
+        from pipeline.core import geo, names
+
+        self.assertIs(geo.spherical_area_km2, spherical_area_km2)
+        self.assertIs(names.normalise, normalise)
+        self.assertIs(names.names_match, names_match)
+        self.assertIs(names.names_close, names_close)
+
+
 class BuiltTableTest(unittest.TestCase):
     """The published table: today's districts, the national total, and the crosswalk."""
 
@@ -210,6 +349,51 @@ class BuiltTableTest(unittest.TestCase):
             self.assertTrue(targets)
             for target in targets:
                 self.assertIn(target, current)
+
+    def test_the_tehsils_of_a_district_are_listed_once(self):
+        for row in self.doc["crosswalk"]["rows"]:
+            codes = [tehsil[2] for tehsil in row["tehsils"]]
+            self.assertEqual(len(codes), len(set(codes)), row["current_name"])
+
+    def test_a_shared_tehsil_publishes_who_holds_how_much_of_it(self):
+        current = {row["district_code"] for row in self.rows}
+        for item in self.doc["crosswalk"]["shared_tehsils"]:
+            self.assertTrue(item["districts"])
+            self.assertEqual(set(item["shares"]), set(item["districts"]))
+            self.assertEqual(sum(item["shares"].values()), item["population"])
+            for code in item["districts"]:
+                self.assertIn(code, current)
+            self.assertIn(item["rule"], ("split by the Census's own parts", "split by mapped area"))
+            self.assertEqual(item["approximate"], item["rule"] == "split by mapped area")
+
+    def test_a_district_marks_the_tehsils_it_holds_only_in_part(self):
+        shared = {item["tehsil"]: item for item in self.doc["crosswalk"]["shared_tehsils"]}
+        for row in self.doc["crosswalk"]["rows"]:
+            for tehsil in row["approximate_tehsils"]:
+                self.assertTrue(shared[tehsil]["approximate"])
+                self.assertIn(row["current_code"], shared[tehsil]["shares"])
+
+    def test_every_state_adds_up_to_the_censuss_own_2011_state_total(self):
+        path = INTERIM / "census_pca_sub.json"
+        if not path.exists():
+            self.skipTest("data/interim/census_pca_sub.json not built")
+        states = {row["state_code"]: row["population"]
+                  for row in json.loads(path.read_text())["data"]["states"]}
+        held: dict = defaultdict(int)
+        groups: dict = defaultdict(set)
+        for row in self.rows:
+            held[row["state_code"]] += row["population"] or 0
+            groups[_states_of(row["state_code"])].add(row["state_code"])
+        for census_states, lgd_states in groups.items():
+            actual = sum(held.get(state, 0) for state in lgd_states)
+            published = sum(states.get(code, 0) for code in census_states)
+            self.assertEqual(actual, published, f"{sorted(lgd_states)} against {census_states}")
+
+    def test_a_rejected_cross_state_code_is_published(self):
+        rejected = self.doc["crosswalk"]["rejected_tehsil_codes"]
+        for item in rejected:
+            self.assertTrue(item["code"])
+            self.assertNotEqual(item["held_states"], [item["holder_state"]])
 
 
 class RuleTest(unittest.TestCase):
