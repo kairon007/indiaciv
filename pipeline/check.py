@@ -46,6 +46,11 @@ COVER_KEYS = [
 ]
 PCT_KEYS = ["forest", "crop", "pasture", "grass", "shrub", "wetland", "developed"]
 YIELD_KEYS = ["food", "production", "gold", "science", "culture"]
+# The units a yield may carry. The US build's are `workers` (a count of people) and
+# `usd` (dollars); India's are the same shape in India's own measures: `inr` (rupees
+# crore), `institutions` (a count of universities, colleges and schools) and `people`
+# (a count of adherents). The US units are kept — a build may still carry them.
+YIELD_UNITS = ("workers", "usd", "inr", "institutions", "people")
 LENS_FORMATS = {"int", "usd", "pct", "float", "minutes", "years", "category"}
 LENS_SCALES = {"log", "linear"}
 HIGHER_IS = {"good", "bad", "neutral"}
@@ -508,8 +513,8 @@ def check_nation(r: Report, nat) -> list[str]:
                          ["key", "icon", "emoji", "label", "color", "unit", "description"]):
             continue
         keys.append(y["key"])
-        if y["unit"] not in ("workers", "usd") or not COLOR.match(str(y["color"])):
-            r.fail(f"nation.json yield {y['key']}: unit must be workers|usd and color #hex")
+        if y["unit"] not in YIELD_UNITS or not COLOR.match(str(y["color"])):
+            r.fail(f"nation.json yield {y['key']}: unit must be one of {'|'.join(YIELD_UNITS)} and color #hex")
     if not isinstance(nat["industries"], dict) or not all(isinstance(v, str) for v in nat["industries"].values()):
         r.fail("nation.json: industries must be {key: label}")
     if need_keys(r, "nation.json nation", nat["nation"], ECON_KEYS):
@@ -822,12 +827,13 @@ def quality_cities(r: Report, ctx: dict, cities: list) -> None:
         f"cells holding more than one city: {len(shared)}" + (f" ({_sample(['+'.join(v) for v in shared.values()], 6)})" if shared else ""))
 
 
-def quality_null_yields(r: Report, name: str, rows: list, published: dict | None = None) -> None:
+def quality_null_yields(r: Report, name: str, rows: list, published: dict | None = None,
+                         key: str = "id") -> None:
     """Null and zero yields. A zero is a WARN (a stand-in for unknown?) unless `published`
-    ({row id: {yield key: value}}, recomputed from the source interim) shows the source said 0 too."""
+    ({row key: {yield key: value}}, recomputed from the source interim) shows the source said 0 too."""
     nulls, zeros, confirmed = Counter(), Counter(), Counter()
     for row in rows:
-        src = (published or {}).get(row.get("id")) or {}
+        src = (published or {}).get(row.get(key)) or {}
         for k, v in (row.get("yields") or {}).items():
             if v is None:
                 nulls[k] += 1
@@ -847,6 +853,31 @@ def published_city_yields(mr_interim: dict | None) -> dict:
     from .build.yields import economy
 
     return {code: economy(rec)["yields"] for code, rec in (mr_interim.get("data", {}).get("mr") or {}).items()}
+
+
+def published_state_yields(interim_dir: Path | None) -> dict:
+    """{state abbr: worker yields} recomputed from the census interims, to tell real zeros
+    from bugs.
+
+    A state whose census count is 0 — Lakshadweep has no cultivators and no agricultural
+    labourers — publishes a yield of 0, and that is the census's own figure, not a missing
+    one. The states builder recomputes the yields from the same interims the file was
+    built from, so the gate can confirm the zero against the source.
+    """
+    if not interim_dir:
+        return {}
+    from .build.states import state_yields
+
+    interims = {}
+    for name in ("census_pca", "_districts", "census_pca_sub", "india_districts"):
+        payload = _interim(interim_dir, name)
+        if not payload:
+            return {}
+        interims[name] = payload.get("data")
+    try:
+        return state_yields(interims)
+    except Exception:  # a missing interim must not hide the rest of the report
+        return {}
 
 
 def quality_growth(r: Report, name: str, rows: list) -> None:
@@ -1114,7 +1145,7 @@ def run(web_dir: Path = WEB_DATA, interim_dir: Path = INTERIM, quiet: bool = Fal
         quality_growth(r, "cities", cities)
     if isinstance(docs["states.json"], list):
         states = [s for s in docs["states.json"] if isinstance(s, dict)]
-        quality_null_yields(r, "states", states)
+        quality_null_yields(r, "states", states, published_state_yields(interim_dir), key="abbr")
         quality_growth(r, "states", states)
     quality_rivers(r, ctx)
     run_builder_checks(r, web_dir, builder_checks_)

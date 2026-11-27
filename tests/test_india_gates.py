@@ -23,8 +23,10 @@ class BuilderSkipTest(unittest.TestCase):
             self.assertNotIn(name, self.skipped, f"{name} must not be skipped")
 
     def test_the_us_builders_are_skipped(self):
+        # states is not among them: Plan 2 rewrote it for India, on the census and
+        # MoSPI's state domestic product.
         for name in ("cities", "citizens", "city_sectors", "disasters", "infrastructure",
-                     "lenses", "military", "resources", "states", "trade", "wonders"):
+                     "lenses", "military", "resources", "trade", "wonders"):
             self.assertIn(name, self.skipped, f"{name} should be skipped: its sources are retired")
             self.assertTrue(self.skipped[name], f"{name} is skipped without saying why")
 

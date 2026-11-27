@@ -35,6 +35,7 @@ from pipeline.sources import ALL_SOURCES, BY_ID, RETIRED, SOURCES
 # the coastline and the neighbours, the relief, the OSM land cover and the land cover
 # raster. Pinned so that a source leaving the build is a deliberate change.
 INDIA_SOURCES = {
+    "aishe",
     "census_pca",
     "census_pca_sub",
     "district_changes",
@@ -42,14 +43,17 @@ INDIA_SOURCES = {
     "india_boundaries",
     "india_districts",
     "lgd_subdistricts",
+    "mospi_gsdp",
     "natural_earth",
     "osm_vector",
+    "plfs",
     "worldcover",
 }
 
 # The publisher of each of them. NOAA NCEI is here because ETOPO1 is the global
 # relief model, not a dataset of the United States.
 INDIA_PUBLISHERS = {
+    "aishe": "Ministry of Education, Government of India",
     "census_pca": "Census of India, Office of the Registrar General & Census Commissioner",
     "census_pca_sub": "Census of India, Office of the Registrar General & Census Commissioner",
     "district_changes": "DataMeet India community",
@@ -57,8 +61,10 @@ INDIA_PUBLISHERS = {
     "india_boundaries": "geoBoundaries (geoLab, William & Mary), sourced from the DataMeet India community",
     "india_districts": "Census of India, via the DataMeet India community (india-geodata)",
     "lgd_subdistricts": "Ministry of Panchayati Raj, Local Government Directory, via the DataMeet India community",
+    "mospi_gsdp": "Ministry of Statistics and Programme Implementation (MoSPI), National Accounts Division",
     "natural_earth": "Natural Earth",
     "osm_vector": "OpenStreetMap contributors, packaged by Geofabrik",
+    "plfs": "Ministry of Statistics & Programme Implementation (MoSPI), Government of India",
     "worldcover": "European Space Agency (ESA) and the WorldCover consortium",
 }
 
