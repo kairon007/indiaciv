@@ -791,8 +791,9 @@ def build() -> None:
         sources = sorted(sources_of[key])
         identity = district["lgd_code"] if district["lgd_code"] in published else None
         source_maps = [map_codes[source] for source in sources if source in map_codes]
-        rule = _rule_for(published, identity, name, source_maps)
         people = population.get(key)
+        inherited = [map_codes[source] for source in sources if source != identity and source in map_codes]
+        rule = _rule_for(published, identity, name, source_maps, people, inherited)
         area = areas.get(key)
         rows.append({
             "district_code": code,
@@ -843,12 +844,27 @@ def build() -> None:
           f"({missing} districts without a population)")
 
 
-def _rule_for(published, identity, name, source_maps) -> str | None:
-    """The rule that reconciles a current district to the 2011 map."""
+def _rule_for(published, identity, name, source_maps, people=None, inherited=None) -> str | None:
+    """The rule that reconciles a current district to the 2011 map.
+
+    `null` means the district is unchanged: it keeps its 2011 code and its 2011 name,
+    and it holds what it held in 2011. A district can keep both and still not hold what
+    it held — part of the 2011 district can have moved to a district created after 2011,
+    or one of its tehsils can now be shared with another district — and then its
+    reconstructed population differs from the Census's published figure. Those rows say
+    so, so a reader can tell an unchanged district from a reconstructed one.
+    """
     if identity:
         old_name = published[identity]["name"]
         if normalise(old_name) != normalise(name):
             return f"renamed from {old_name}"
+        if inherited:
+            return ("continues the 2011 district of the same code and name and inherits part of "
+                    + ", ".join(inherited) + "; its population is reconstructed")
+        if people is not None and published[identity]["population"] != people:
+            return ("continues the 2011 district of the same code and name but holds only part of "
+                    "it; its population is reconstructed and differs from the Census's published "
+                    "2011 figure")
         return None
     if source_maps:
         return "created after 2011 from 2011 district " + ", ".join(source_maps)

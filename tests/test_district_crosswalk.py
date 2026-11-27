@@ -396,6 +396,49 @@ class BuiltTableTest(unittest.TestCase):
             self.assertNotEqual(item["held_states"], [item["holder_state"]])
 
 
+class CrosswalkRuleTest(BuiltTableTest):
+    """`null` means unchanged — and only unchanged.
+
+    A district can keep its 2011 code and its 2011 name and still not hold what it
+    held in 2011: part of the 2011 district may have moved to a district created
+    after 2011, or one of its tehsils may now be shared. Those rows used to carry no
+    rule at all, so a reader could not tell an unchanged district from a reconstructed
+    one whose population no longer matches the Census's published figure.
+    """
+
+    def crosswalk_rows(self):
+        return {row["current_code"]: row for row in self.doc["crosswalk"]["rows"]}
+
+    def test_a_null_rule_means_an_unchanged_district(self):
+        cw = self.crosswalk_rows()
+        for row in self.rows:
+            if row["crosswalk"] is not None:
+                continue
+            sources = cw[row["district_code"]]["sources_2011"]
+            self.assertEqual(len(sources), 1,
+                             f"{row['district_code']} {row['name']} has no rule but {len(sources)} 2011 sources")
+            self.assertEqual(row["population"], row["population_2011"],
+                             f"{row['district_code']} {row['name']} has no rule but its population differs from "
+                             f"the Census's published figure")
+
+    def test_a_district_that_is_not_unchanged_says_so(self):
+        cw = self.crosswalk_rows()
+        for row in self.rows:
+            sources = cw[row["district_code"]]["sources_2011"]
+            reconstructed = len(sources) > 1 or (row["population_2011"] is not None
+                                                 and row["population"] != row["population_2011"])
+            if not reconstructed:
+                continue
+            self.assertIsNotNone(row["crosswalk"],
+                                 f"{row['district_code']} {row['name']} must say how it was reconciled")
+
+    def test_the_rule_is_published_the_same_way_in_both_places(self):
+        cw = self.crosswalk_rows()
+        for row in self.rows:
+            self.assertEqual(row["crosswalk"], cw[row["district_code"]]["rule"],
+                             f"{row['district_code']} {row['name']}")
+
+
 class RuleTest(unittest.TestCase):
     def test_spherical_area_handles_a_one_degree_equatorial_square(self):
         area = spherical_area_km2([[(0, 0), (1, 0), (1, 1), (0, 1)]])

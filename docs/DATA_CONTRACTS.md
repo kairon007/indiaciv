@@ -192,8 +192,23 @@ cannot be assembled — never `0`. `population_2011` is the published 2011 popul
 district, and `null` when it has no single source (a district carved out of several, or a district created after 2011).
 `density = population / area_km2`, or null. `since` is the year the unit took its present form, from the DataMeet
 historical tables, and `null` where they do not say so. `crosswalk` is the rule used to reconcile the district to the
-2011 map — `null` for an unchanged 2011 district, `"renamed from …"`, or `"created after 2011 from 2011 district …"` —
-and **`mr` is null everywhere**: this build has no metropolitan regions (see [cities.json](#citiesjson)).
+2011 map — its vocabulary is below — and **`mr` is null everywhere**: this build has no metropolitan regions (see
+[cities.json](#citiesjson)).
+
+**The `crosswalk` rule.** `null` means the district is **unchanged**: it keeps its 2011 code and its 2011 name, and it
+holds what it held in 2011. The other rules are:
+
+| rule | what it means | rows |
+|---|---|---|
+| `null` | unchanged: the same code, the same name, the same people | 410 |
+| `renamed from …` | the same district under the Census's other name | 99 |
+| `created after 2011 from 2011 district …` | created after 2011 out of one or more 2011 districts | 125 |
+| `created after 2011` | created after 2011 with no 2011 district behind it | 2 |
+| `continues the 2011 district of the same code and name but holds only part of it; its population is reconstructed and differs from the Census's published 2011 figure` | the code and the name are the same, but part of the 2011 district has moved to a district created after 2011, or one of its tehsils is now shared, so the population is reconstructed | 93 |
+| `continues the 2011 district of the same code and name and inherits part of …; its population is reconstructed` | the code and the name are the same, and the district also holds part of another 2011 district | 38 |
+
+The last two are why `null` is the only "no rule": a reader must be able to tell an unchanged district from one whose
+population was reconstructed and no longer matches the Census's published figure.
 
 **Area.** `area_km2` is computed from the Census 2011 district boundary polygons with a spherical-area formula, **not**
 taken from a District Census Handbook. Where a 2011 district was split, its polygon's area is apportioned between today's
@@ -209,7 +224,8 @@ It is data, not code, and it is what reconciles the 2011 map to today's district
 * **`rows`** — one row per current district (767): `current_code`, `current_name`, `state_code`, `sources_2011` (the
   2011 map codes it inherits), `tehsils` (the 2011 sub-districts it contains, as `[state, district, sub-district]` code
   triples), `approximate_tehsils` (the rows that hold only a *part* of an area-proportional tehsil), `rule` (how it was
-  reconciled: `null` for an unchanged 2011 district) and `source` (the publishers the row was built from).
+  reconciled: `null` for an unchanged 2011 district, and the vocabulary above for every other case) and `source` (the
+  publishers the row was built from). The `rule` here is the same string the table's `crosswalk` column carries.
 * **`reverse`** — every 2011 map code (all 640) mapped to the current districts that hold it. 138 of the 640 were split
   and have more than one successor.
 * **`unplaced_tehsils`** — a tehsil no current district names. It is **empty** in this build: every tehsil is placed.
