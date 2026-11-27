@@ -219,14 +219,32 @@ Also, per state:
 
 ```jsonc
 {
-  "vintage": "ACS 2025 1-year", "year": 2025,
-  "gdp_vintage": "BEA CAGDP2, 2024",
+  "vintage": "2011 census · Census of India", "year": 2011,
+  "gdp_vintage": "MoSPI SDP 2025",
   "nation": { /* same economic shape as a city */ },
   "yields": [{"key": "food", "icon": "y-food", "emoji": "🌾", "label": "Food", "color": "#7fbf3f",
-              "unit": "workers|usd", "description": "..."}],
-  "industries": {"agriculture": "Agriculture, forestry, fishing & hunting"}
+              "unit": "workers|inr|institutions|people|usd", "description": "..."}],
+  "industries": {"A": "Agriculture, forestry and fishing"}
 }
 ```
+
+* **`vintage`** and **`year`**: the data's own vintage and the year it is of. India's
+  census is a fixed year with nothing to advance to, so `year` is 2011 and it is
+  never a turn — the top bar prints the vintage, not "Turn 2011".
+* **`unit`**: the measure a yield counts in. `workers` is a count of people, `usd`
+  dollars, `inr` rupees crore, `institutions` a count of universities, colleges and
+  schools, `people` a count of adherents.
+* **`industries`**: India's **NIC-2008 divisions** (`A`–`U`), the same job the US
+  build's ACS industry list does. The keys are the division codes, the values their
+  names.
+* **`nation.jobs`**: the employment breakdown — the Census of India's own worker
+  categories (counts) and, added to them, the PLFS NIC-2008 divisions, which the
+  survey publishes as **percentage shares** of usually working persons. `jobs_unit`
+  says which is which; a division with no sample is `null`, never `0`.
+* **`nation.growth`** and **`nation.growth_years`**: the one window the states
+  report, and the nation's rate over it. India has one census, so there is no
+  population series to grow along; with no window there is no rate — `null`, never a
+  zero.
 
 ## lenses.json
 
