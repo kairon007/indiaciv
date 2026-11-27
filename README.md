@@ -29,11 +29,13 @@ the people, the money, the work and the lenses.
   three that are smaller than a 25 km hex — Chandigarh, Dadra and Nagar Haveli and Daman and Diu, and Lakshadweep —
   which own no hex at all and so are neither coloured nor named. Five more own only one to four hexes each.
 - **640 Census-2011 districts**, with their codes and names; hover a hex to read them. Every land hex knows its
-  district. 588 districts own at least one hex; the other 52 own none, because a neighbouring district wins the
-  sample points inside them: a hex takes the district that holds most of its seven sample points, so a small
-  district loses every hex it touches to the neighbour around it. The fourteen the grid cannot resolve at all —
-  Delhi's three, Yanam, Mahe, Karaikal, Diu, Dadra & Nagar Haveli, the Andaman districts and Lakshadweep — are
-  **placed** on the hex at the centre of their own outline, and the placement is published with the data.
+  district. 588 districts own at least one hex; the other 52 own none, for two reasons: 48 of them because a
+  neighbouring district wins the sample points inside them (a hex takes the district that holds most of its seven
+  sample points, so a small district loses every hex it touches to the neighbour around it), and 4 of them — South
+  West, Baghpat, Gautam Buddha Nagar and Puducherry — because a *placement* took the last hex they had. The fourteen
+  the grid cannot resolve at all — Delhi's four (North, North East, East and Central), Sheohar, Dadra & Nagar
+  Haveli, Yanam, Mahe, Diu, Lakshadweep, Chennai, Karaikal, Nicobar and South Andaman — are **placed** on the hex at
+  the centre of their own outline, and the placement is published with the data.
 - **The people.** Every district carries the Census of India's own 2011 count, and the map's districts add up to
   **1,210,854,977 people** — the census's national total, exactly. The top bar shows the same figure, the workers
   (481,888,868 of them), the national output and the unemployment rate.
@@ -44,7 +46,9 @@ the people, the money, the work and the lenses.
   yields and its place in the country.
 - **The money.** MoSPI's state domestic product for the financial year 2022-23, in rupees crore, for the 34 states
   that publish one: **27,289,221** in all. Lakshadweep and Dadra & Nagar Haveli and Daman & Diu publish none, so
-  they are left out of the total rather than counted as zero. Per-capita income comes from the same table.
+  they are left out of the total rather than counted as zero. Per-capita income comes from the same table. The
+  country's total is that sum: MoSPI's table publishes no national row of its own, so there is no independent
+  national figure to check it against.
 - **The work.** The census's own worker categories — cultivators, agricultural labourers, household workers, other
   workers, each of them main or marginal — and the PLFS's share of India's work in each NIC-2008 division.
 - **11 lenses** to read the map through: population, literacy, sex ratio, urbanisation, per-capita income,
@@ -154,9 +158,12 @@ ESA WorldCover tiles and 1.7 GB is the OpenStreetMap extract of India. Later run
 
 > **The check gate is green.** `uv run python -m pipeline check` exits 0: every file this build ships is checked
 > against `docs/DATA_CONTRACTS.md`, and the plan's cross-checks — the states' populations against 1.21 billion, the
-> districts against the states, MoSPI's domestic product against the nation's, the cities against the Census's own
-> urban table, the hex land against the district areas, the map's districts against today's, the lens values and the
-> nulls that stand in for unknowns — run as lines of the report.
+> districts against the states, MoSPI's domestic product against the nation's figure (which is that same sum —
+> MoSPI publishes no national total of its own), the cities against the Census's own urban table, the hex land
+> against the district areas, the map's districts against today's, the lens values and the nulls that stand in for
+> unknowns — run as lines of the report. On a fresh clone, which has no `data/interim/` cache, six of the eight run
+> and the other two — the cities' urban total and the hex land area — report a note instead, because the interims
+> they read are not there yet; the gate still exits 0.
 
 ## How it works
 
@@ -266,8 +273,14 @@ as farmland — the OSM landuse and natural polygons are only a fallback, for th
 The map is drawn to be fun, but what is on it is real, so it is worth knowing where the game metaphor stops:
 
 - **The boundaries are the published ones.** A hex that shows a district name is mostly in that district. 588 of the
-  640 districts own at least one hex; the other 52 own none, because a neighbouring district wins the sample points
-  inside them — and the fourteen the grid cannot resolve at all are placed at the centre of their own outline.
+  640 districts own at least one hex; the other 52 own none — 48 because a neighbouring district wins the sample
+  points inside them, and 4 (South West, Baghpat, Gautam Buddha Nagar and Puducherry) because a placement took the
+  hex they had left — and the fourteen the grid cannot resolve at all are placed at the centre of their own outline.
+- **The hex grid cannot measure a district.** The land the 7,777 hexes give the districts is compared with the
+  Census's own 2011 areas **in total** — 3,143,440 km² against 3,187,430 km², −1.38 %, inside the plan's ±2 % — and
+  that tolerance is on the national total, not on each district. Per district the median deviation is 6.0 %, and only
+  113 of 626 districts agree within ±2 %: a 25 km hex is about 1,624 km² and the average Indian district is about
+  4,990 km², so per-district resolution is geometrically impossible and no per-district area guarantee is implied.
 - **The people are the census's own.** Every district's population is the Census of India's 2011 count, and the map's
   districts add up to the census's national total exactly. The map is cut on the 2011 boundaries, so a district's
   `population` and its `population_2011` are the same number on purpose: no post-2011 census exists to differ from

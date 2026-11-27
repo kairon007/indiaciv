@@ -38,7 +38,9 @@ export function initPedia(data) {
       <h4>How it's built</h4>
       <p>India is projected (Albers equal-area) and cut into ${data.world.grid.cols}×${data.world.grid.rows}
       hexes, each ${data.world.grid.radius * 2} km corner to corner. Each hex belongs to the state or union
-      territory and the district under its centre. Terrain comes from elevation samples inside each hex.</p>
+      territory and the district under its centre. Terrain comes from elevation samples inside each hex.
+      A hex of this size cannot resolve a district smaller than itself, so the hexes' land is measured against the
+      Census's district areas in total, not district by district.</p>
       ${hasCities ? "" : `<p class="muted">This data build has no city data, so none are drawn on the map.</p>`}
       ${hasCities ? `<p>The ${(data.cities || []).length} cities are the Census of India's own <b>Class-I</b> urban entities: the
       urban agglomerations and towns of 100,000 people and above that could be placed. Between them they hold
@@ -61,8 +63,9 @@ export function initPedia(data) {
       <table>${nation.yields.map((y) => `<tr><td class="ic" style="color:${esc(y.color)}">${glyph(y, 26)}</td><td><b style="color:${esc(y.color)}">${esc(y.label)}${y.key === "gold" ? " (GDP)" : ""}</b><br>${esc(y.description)}</td></tr>`).join("")}</table>
       <h4>What the money is</h4>
       <p><b>GSDP</b> is the gross state domestic product: MoSPI's state-wise figure at current prices, in rupees crore.
-      The country's total is the sum of the states' figures, so the union territories that publish no SDP of their own
-      are left out of it. <b>Per-capita income</b> is the same year's output divided by the people — and the people are
+      The country's total is the sum of the states' figures — MoSPI's table publishes no national row of its own, so
+      there is no independent national total to check that sum against — and the union territories that publish no SDP
+      of their own are left out of it. <b>Per-capita income</b> is the same year's output divided by the people — and the people are
       the <b>2011 census</b>'s, because India has published no census since. <b>Unemployment</b> is the share of the
       labour force that is out of work, from the Periodic Labour Force Survey.</p>
       <h4>Workers, literacy and the sector mix</h4>

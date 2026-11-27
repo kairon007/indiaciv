@@ -252,6 +252,71 @@ class DistrictsGateTest(unittest.TestCase):
         self.assertEqual(self.fails(), [])
 
 
+class DocumentationClaimsTest(unittest.TestCase):
+    """The README and the contract name what the build actually publishes."""
+
+    def setUp(self):
+        self.readme = " ".join(README.read_text().split())
+        self.contract = " ".join(CONTRACT.read_text().split())
+
+    def placed(self):
+        """The districts the grid cannot resolve, as the build publishes them."""
+        interim = INTERIM / "_world.json"
+        if not interim.exists():
+            self.skipTest("the _world interim is not built")
+        data = json.loads(interim.read_text()).get("data") or {}
+        return data.get("placed_districts") or []
+
+    def test_the_docs_name_every_placed_district(self):
+        placed = self.placed()
+        self.assertEqual(len(placed), 14, "this build places fourteen districts")
+        for row in placed:
+            name = row["name"]
+            self.assertIn(name, self.readme, f"the README must name the placed district {name!r}")
+            self.assertIn(name, self.contract, f"the contract must name the placed district {name!r}")
+
+    def test_the_docs_name_delhis_four_and_not_its_three(self):
+        self.assertIn("Delhi's four", self.readme)
+        self.assertIn("Delhi's four", self.contract)
+        self.assertNotIn("Delhi's three", self.readme)
+        self.assertNotIn("Delhi's three", self.contract)
+
+    def test_the_docs_name_the_placed_districts_that_were_missing(self):
+        """Chennai and Sheohar are placed districts too; the lists used to leave them out."""
+        for name in ("Chennai", "Sheohar"):
+            self.assertIn(name, self.readme)
+            self.assertIn(name, self.contract)
+
+    def test_the_hex_less_districts_have_two_causes_and_the_docs_say_so(self):
+        """52 own no hex: 48 because a neighbour wins the samples, 4 because a placement took the last hex."""
+        world = read("world.json")
+        owning = {world["district"][i] for i, o in enumerate(world["owner"])
+                  if o >= 0 and world["district"][i] >= 0}
+        hexless = [d for i, d in enumerate(world["districts"]) if i not in owning]
+        self.assertEqual(len(hexless), 52)
+        displaced = {row["displaced"] for row in self.placed()}
+        by_placement = [d for d in hexless if d["district_code"] in displaced]
+        by_sample = [d for d in hexless if d["district_code"] not in displaced]
+        self.assertEqual(len(by_placement), 4, "a placement took the last hex of four districts")
+        self.assertEqual(len(by_sample), 48, "a neighbouring district won the samples of 48 districts")
+        for district in by_placement:
+            self.assertIn(district["name"], self.readme,
+                          f"the README must name {district['name']!r}: a placement took its last hex")
+            self.assertIn(district["name"], self.contract,
+                          f"the contract must name {district['name']!r}: a placement took its last hex")
+        self.assertIn("placement", self.readme)
+        self.assertIn("placement", self.contract)
+
+    def test_the_docs_say_the_area_tolerance_is_a_national_aggregate(self):
+        for text, what in ((self.readme, "README"), (self.contract, "contract")):
+            self.assertIn("national total", text, f"the {what} must say the ±2 % is on the national total")
+            self.assertIn("6.0 %", text, f"the {what} must give the per-district median deviation")
+
+    def test_the_docs_say_the_national_output_is_the_states_own_sum(self):
+        for text, what in ((self.readme, "README"), (self.contract, "contract")):
+            self.assertIn("no independent", text, f"the {what} must say the national total is not corroborated")
+
+
 class ReadmeTest(unittest.TestCase):
     """The README's numbers are re-derived from web/data/, not remembered."""
 

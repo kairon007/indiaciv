@@ -27,8 +27,9 @@ India.
   `water`, `cover`, `pct` (same as world.json), `projection`, and **`placed_districts`** — the districts the 25 km grid
   cannot resolve, each `{code, name, cell, state, displaced, snapped, distance_km}`: the hex it was placed on, the
   district it would otherwise have been merged into, whether it was snapped to a neighbouring hex, and how far it sits
-  from its true centre. The fourteen placed districts are Delhi's three, Yanam, Mahe, Karaikal, Diu, Dadra & Nagar
-  Haveli, the two Andaman districts and Lakshadweep. Their people are counted whole on the hex they are placed on.
+  from its true centre. The fourteen placed districts are Delhi's four — North, North East, East and Central —
+  Sheohar, Dadra & Nagar Haveli, Yanam, Mahe, Diu, Lakshadweep, Chennai, Karaikal, Nicobar and South Andaman. Their
+  people are counted whole on the hex they are placed on.
   Builders that need to know whether a cell is land must use `owner[cell] >= 0`.
 * Python is **standard library only**, apart from `rasterio`, which reads the ESA WorldCover raster tiles. Two readers
   carry the plan's own weight and are stdlib: the OOXML/BIFF workbook reader in `pipeline/sources/_resource_util.py`
@@ -48,7 +49,17 @@ India.
   populations against 1.21 billion, the districts against the states, MoSPI's domestic product against the nation's,
   the cities against the Census's own urban table, the hex land against the district areas, the map's districts against
   today's, the lens values, and the rule that no unknown is written as `0`. They read `web/data/` and, where the browser
-  never sees the data (the Census's urban table, the hex samples), the interims the builders wrote.
+  never sees the data (the Census's urban table, the hex samples), the interims the builders wrote. **Two of the eight
+  are not independent comparisons, and say so in their own text.** The domestic-product line compares `states.json`
+  with the figure `nation.json` published at build time: MoSPI's workbook publishes a state-wise table and **no
+  national row**, so this build's national figure *is* the sum of the states' figures and there is nothing independent
+  to corroborate it against. The area line's ±2 % is on the **national total**, not on each district: the hexes give
+  the districts 3,143,440 km² against the Census's 3,187,430 km² (−1.38 %), while the per-district median deviation is
+  6.0 % and only 113 of 626 districts agree within ±2 %, because a 25 km hex (about 1,624 km²) cannot resolve a
+  district smaller than itself (the average Indian district is about 4,990 km²). The module only runs against this
+  build's data, and it decides that from the data's own **content markers** — the Census's national total and the map's
+  640 districts — not from the grid's geometry, so a change of the hex grid does not switch the eight checks off; a
+  build that keeps this build's grid but has lost its markers fails loudly instead of going quiet.
 * **India's interims.** `census_pca` (the 2011 Primary Census Abstract, 640 districts: population, workers, literacy,
   sex ratio, area), `census_pca_sub` (the same tables at sub-district level), `lgd_subdistricts` (the Local Government
   Directory's current sub-district layer), `district_changes` (the DataMeet historical district tables), `census_ua` (the
@@ -108,8 +119,10 @@ India.
   samples allow it. The far-north Ladakh and Jammu & Kashmir area the 2011 census could not enumerate belongs to no
   district; those hexes stay Indian land and borrow the district of their nearest mapped neighbour in the same state.
   The **fourteen** districts the grid cannot resolve at all are placed on the hex at the centre of their own outline
-  (see `_world.placed_districts`); 588 of the 640 districts own at least one hex, and the other 52 own none because a
-  neighbouring district wins the sample points inside them.
+  (see `_world.placed_districts`); 588 of the 640 districts own at least one hex, and the other 52 own none for two
+  reasons: 48 because a neighbouring district wins the sample points inside them, and 4 — South West (`0708`),
+  Baghpat (`0908`), Gautam Buddha Nagar (`0910`) and Puducherry (`3402`) — because a *placement* took the last hex
+  they had (they are the `displaced` districts of `placed_districts`).
 
 Cover ids (fixed): 0 none · 1 forest_deciduous · 2 forest_evergreen · 3 forest_mixed · 4 scrub (scrub & desert) ·
 5 grassland · 6 pasture · 7 cropland · 8 wetland · 9 urban · 10 barren · 11 ice.
@@ -245,7 +258,8 @@ same economic fields as a city (`population`, `employed`, `yields`, `jobs`, medi
   2022-23. **34 of the 36** units publish one; Lakshadweep (`LD`) and Dadra & Nagar Haveli and Daman & Diu (`DH`)
   publish none, so their `gsdp` is **`null`** — never `0` — and the national total leaves them out and says so.
 * **`gdp`** is the same figure as `gsdp` (a state's output is its state domestic product); the nation has no separate
-  publisher's total, so `nation.json`'s `gdp` is the sum of these.
+  publisher's total — MoSPI's workbook publishes a state-wise table and no national row — so `nation.json`'s `gdp` is
+  the sum of these, and there is no independent national figure to check that sum against.
 * **`per_capita`**: the same year's output per person, in rupees — over the **2011 census**'s people, because India has
   published no census since.
 * **`sector_mix` is `null` for every state.** No current official file carries the state-wise split of output by
