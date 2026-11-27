@@ -4,14 +4,9 @@
 //     "Open City View" button. Esc or the ✕ leaves it and flies back to the camera from before.
 //   * URL: #city=<id>&view=city round-trips (the "view" hash key); Back leaves the view.
 //   * Map: the metro footprint is outlined in its state colour with a glow, the rest is dimmed; each hex shows
-//     estimated residents and its main land use; the metro's resource sites are labelled; its real districts
-//     (city_sectors.json, BLS QCEW, plus military.json's Encampment) stand on nearby hexes at schematic positions.
+//     estimated residents and its main land use; the metro's resource sites are labelled.
 //   * Screen: a right-hand dock (a bottom sheet on phones), see screen.js.
-//   * Banners: zoomed in, the banners that show their yield row also carry the city-type badge (city_sectors.json),
-//     handed to render/banners.js as app.state.cityBadges; city_sectors.json loads the first time the map is zoomed in
-//     that far (or a City View opens).
-import { buildModel, placeDistricts } from "./model.js";
-import { badgeOf } from "./city_sectors.js";
+import { buildModel } from "./model.js";
 import { createMapLayer } from "./mapLayer.js";
 import { createBannerFocus } from "./bannerFocus.js";
 import { render, goToSection } from "./screen.js";
@@ -63,15 +58,14 @@ export async function install(app) {
     addDistrictsLink(panel, city);
   }
 
-  // The quick panel's industry list (ACS C24030: where residents work) is not the City View's Districts (BLS QCEW:
-  // industries concentrated in the metro's own jobs). A line under it says so and opens the Districts tab.
+  // The quick panel's own figures are the state's; the City View adds what the city itself published.
   function addDistrictsLink(panel, city) {
     const sec = [...panel.querySelectorAll(".cp-section")].find((s) => /where (people|residents) work/i.test(s.querySelector("h3")?.textContent || ""));
     if (!sec || sec.querySelector(".cv-plink")) return;
     const p = document.createElement("p");
     p.className = "cv-plink";
-    p.innerHTML = `These are residents' industries (ACS). The metro's specialised districts, from jobs counted at employers (BLS QCEW), are in the City View. <button type="button">Districts ›</button>`;
-    p.querySelector("button").onclick = () => openCityView(city, { section: "districts" });
+    p.innerHTML = `These are the state's figures. What the census published for ${esc(city.name)} itself — its workers, its districts and its share of the state — is in the City View. <button type="button">City View ›</button>`;
+    p.querySelector("button").onclick = () => openCityView(city);
     sec.appendChild(p);
   }
   app.panels.city = (city, ctx) => {
@@ -131,12 +125,6 @@ export async function install(app) {
         onSiteHover: (s) => layer.focus(s ? s.item.cell ?? -1 : cv.pinned),
         onPedia: () => app.pedia?.open?.("Yields"),
         loadDistricts: () => app.loadDistricts(),
-        loadData: (name) => app.loadData(name),
-        onDistricts: (list) => {
-          if (cv.model !== m) return;
-          placeDistricts(m, list);
-          app.requestDraw();
-        },
       });
       installSwipe(cv.dock);
     }
@@ -213,12 +201,10 @@ export async function install(app) {
     cv.legend.setAttribute("aria-label", `${m.city.name} metro on the map`);
     cv.legend.innerHTML = `
       <div class="cv-ml-t"><i class="cv-ml-sw" style="--sc:${col}"></i><b title="${esc(m.city.full || m.city.name)}">${esc(m.city.name)}</b><span class="cv-ml-k">· ${n} hex${n === 1 ? "" : "es"}</span><button type="button" class="cv-ml-i" aria-controls="cv-ml-body" title="Map key">i</button></div>
-      <div class="cv-ml-sch">${icon("layers", "▦", { size: 11 })}District positions are schematic</div>
       <div class="cv-ml-body" id="cv-ml-body">
         <div class="cv-ml-r"><span class="cv-ml-pill">${icon("pop", "👥", { size: 11 })}≈</span>residents per hex <small>(density × area)</small></div>
         <div class="cv-ml-r"><span class="cv-ml-pill">${icon("l-developed", "▦", { size: 11 })}%</span>main land use</div>
-        <div class="cv-ml-r"><span class="cv-ml-hex" aria-hidden="true"></span>districts: real specialisations <small>(BLS QCEW)</small></div>
-        <p class="cv-ml-n">The districts are real (industries with a high share of the metro's jobs), but their positions are schematic: they are not where the jobs are.</p>
+        <p class="cv-ml-n">The hexes are the city's own footprint. The residents are an estimate: the census's district density times the hex's area, not a head count.</p>
       </div>`;
     setLegendOpen(legendOpen ?? false);
   }
@@ -451,25 +437,9 @@ export async function install(app) {
 
   // --- city-type badges on the map banners ------------------------------------------------------------------------
   // render/banners.js draws a badge on banners that show their yield row (zoomed in) when app.state.cityBadges
-  // (Map id → {label, color}) has one. city_sectors.json is big, so it loads only once the map is zoomed in that far.
-  const BADGE_RPX = 24; // banners.js shows yield rows above this hex radius
-  function setBadges(dd) {
-    if (!dd?.cities) return;
-    const map = new Map();
-    for (const c of app.data.cities) {
-      const b = badgeOf(dd, c.id);
-      if (b?.district) map.set(c.id, { label: b.label, color: b.color });
-    }
-    app.state.cityBadges = map;
-    app.requestDraw();
-  }
-  const wantBadges = (Rpx) => {
-    if (Rpx > BADGE_RPX && app.data.city_sectors === undefined) app.loadData("city_sectors").catch(() => {});
-  };
-  app.on("data", (e) => { if (e?.name === "city_sectors") setBadges(e.data); });
-  app.on("camera", (e) => wantBadges(e?.Rpx ?? 0));
-  if (app.data.city_sectors) setBadges(app.data.city_sectors);
-  else wantBadges(app.w.grid.R * app.cam.scale);
+  // (Map id → {label, color}) has one. India publishes no file of industry districts for its cities, so no badge is
+  // drawn: the badge stays empty rather than showing a label nothing stands behind.
+  app.state.cityBadges = new Map();
 
   app.cityView = { open: openCityView, close: () => leave(true), get city() { return cv.city; }, get model() { return cv.model; } };
 }

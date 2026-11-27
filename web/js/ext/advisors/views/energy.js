@@ -1,4 +1,4 @@
-// Energy & Resources advisor: the mapped power sites, mines and oil & gas plays.
+// Energy & Resources advisor: the mapped power sites, mines and oil & gas plays of India.
 import { esc, fin } from "../core/util.js";
 import { fmtValue, mw, int, count3 } from "../core/fmt.js";
 import { barList, shareBar, stackedBars, sizeLegend } from "../core/charts.js";
@@ -7,19 +7,20 @@ import { section, tiles, chips, sourcesHtml } from "../core/view.js";
 import { frameBox, focusPoint } from "../core/frame.js";
 import { glyph } from "../../../ui/icon.js";
 
+// The fuels and sites India's map draws, grouped the way the Ministry of Power groups them.
 const GROUPS = [
-  { id: "thermal", label: "Power plants", types: ["nuclear", "coal_plant", "gas_plant", "geothermal"] },
+  { id: "thermal", label: "Power stations", types: ["coal_plant", "gas_plant", "nuclear", "biomass_plant"] },
   { id: "water", label: "Hydro", types: ["hydro", "pumped_storage"] },
-  { id: "renew", label: "Wind, solar & batteries", types: ["wind", "solar", "battery"] },
-  { id: "mines", label: "Mines", types: ["coal_mine", "gold", "copper", "iron", "silver", "platinum", "molybdenum", "lead_zinc", "rare_earths", "uranium"] },
-  { id: "plays", label: "Oil & gas plays", types: ["oil", "gas"] },
+  { id: "renew", label: "Wind, solar & storage", types: ["wind", "solar", "battery"] },
+  { id: "mines", label: "Mines", types: ["coal_mine", "iron", "copper", "manganese", "bauxite", "limestone", "gold", "lead_zinc"] },
+  { id: "plays", label: "Oil & gas", types: ["oil", "gas"] },
 ];
 
 export function mount(ctx) {
   const { app, data, el, link } = ctx;
   const res = app.data.resources;
   if (!res) {
-    el.innerHTML = `<p class="adv-empty pad">resources.json is not built, so there is nothing to show here.</p>`;
+    el.innerHTML = `<p class="adv-empty pad">The resources file is not built in this build, so there is nothing to show here. India's power stations, mines and oil &amp; gas plays come with the next data drop, from OpenStreetMap and the sector's own registers.</p>`;
     return {};
   }
   const types = res.types;
@@ -46,11 +47,11 @@ export function mount(ctx) {
   top.innerHTML = tiles([
     { label: "Mapped power", value: mw(totalMW), sub: `${int(sites)} sites` },
     { label: "Mines", value: int(groups.find((g) => g.id === "mines")?.types.reduce((a, t) => a + (nat[t]?.count || 0), 0) || 0), sub: "above size thresholds" },
-    { label: "Shale plays", value: int((nat.oil?.count || 0) + (nat.gas?.count || 0)), sub: "oil & gas hexes" },
+    { label: "Oil & gas plays", value: int((nat.oil?.count || 0) + (nat.gas?.count || 0)), sub: "mapped areas" },
   ]) + `<p class="adv-callout">${esc(res.summary?.note || "Totals of the mapped sites only.")}</p>`;
 
   // --- national mix ---------------------------------------------------------------------------------------------
-  const mixBody = section(el, { title: "The national power mix", kicker: "Mapped sites above thresholds", note: "Capacity of the power sites on the map, by type. Small plants are not mapped, so this is <b>not</b> the country's total generating capacity: it shows where the large sites are and what they run on." });
+  const mixBody = section(el, { title: "The national power mix", kicker: "Mapped sites above thresholds", note: "Capacity of the power stations on the map, by fuel. Small plants are not mapped, so this is <b>not</b> the country's total generating capacity: it shows where the large stations are and what they run on. The Central Electricity Authority publishes each state's capacity; that table arrives with the next data drop." });
   const mixParts = mwTypes.map((t) => ({ key: t.id, label: t.name, value: nat[t.id]?.value || 0, color: t.color, text: mw(nat[t.id]?.value), icon: glyph(t, 14) })).sort((a, b) => b.value - a.value);
   const mixHover = (p) => {
     if (!p) { link.hover(null); bubbles.setSelected(null); return; }
@@ -67,16 +68,16 @@ export function mount(ctx) {
   shareBar(mixBody, { parts: mixParts, legend: false, onHover: mixHover, onClick: (p) => solo(p.key) });
   const mixBars = barList(mixBody, {
     rows: mixParts.map((p) => ({ ...p, sub: `${int(nat[p.key]?.count || 0)} sites` })),
-    onHover: mixHover, onClick: (p) => solo(p.key), ariaLabel: "Mapped capacity by type",
+    onHover: mixHover, onClick: (p) => solo(p.key), ariaLabel: "Mapped capacity by fuel",
   });
 
   // --- filters --------------------------------------------------------------------------------------------------
   const fBody = section(el, { title: "Filter the map", note: "Toggle types (Alt-click to show only one). The map dims the terrain and draws each power site as a circle sized by its capacity." });
   const typeChips = chips(fBody, {
-    label: "Resource types",
+    label: "Site types",
     items: groups.flatMap((g) => g.types.map((t) => {
       const ty = typeById.get(t);
-      return { key: t, label: ty.name.replace(/ \(shale play\)/, ""), color: ty.color, icon: glyph(ty, 13), count: nat[t]?.count ?? null };
+      return { key: t, label: ty.name, color: ty.color, icon: glyph(ty, 13), count: nat[t]?.count ?? null };
     })),
     onChange: (on) => { st.on = on; apply(); },
   });
@@ -94,7 +95,7 @@ export function mount(ctx) {
   });
   const slider = document.createElement("div");
   slider.className = "adv-slider";
-  slider.innerHTML = `<label><span>Minimum size</span><input type="range" min="0" max="3000" step="100" value="0" aria-label="Minimum power-site capacity in MW"><b>Any size</b></label>
+  slider.innerHTML = `<label><span>Minimum size</span><input type="range" min="0" max="3000" step="100" value="0" aria-label="Minimum power-station capacity in MW"><b>Any size</b></label>
     <p class="adv-note adv-min-note" hidden>Mines and oil &amp; gas plays are hidden while a minimum is set: they are not measured in MW.</p>`;
   fBody.appendChild(slider);
   const range = slider.querySelector("input");
@@ -121,7 +122,7 @@ export function mount(ctx) {
     rank: true,
     columns: [
       { key: "name", label: "Site", align: "l", width: "minmax(0,1.7fr)", value: (r) => r.name, html: (r) => `<span class="ic">${glyph(typeById.get(r.type), 13)}</span>${esc(r.name)}` },
-      { key: "type", label: "Type", align: "l", width: "minmax(0,1fr)", value: (r) => typeById.get(r.type)?.name, text: (r) => typeById.get(r.type)?.name.replace(/ \(shale play\)/, "") || r.type },
+      { key: "type", label: "Type", align: "l", width: "minmax(0,1fr)", value: (r) => typeById.get(r.type)?.name, text: (r) => typeById.get(r.type)?.name || r.type },
       { key: "state", label: "State", align: "l", width: "46px", value: (r) => r.state, text: (r) => r.state || "–" },
       { key: "value", label: "Size", width: "minmax(0,.95fr)", value: sizeSort, text: (r) => sizeText(r), title: "Sort by capacity (MW; other units sort last)" },
     ],
@@ -138,7 +139,7 @@ export function mount(ctx) {
     const t = typeById.get(r.type);
     if (!fin(r.value)) return "–";
     if (t?.unit === "MW") return mw(r.value);
-    if (t?.unit === "employees") return `${int(r.value)} staff`;
+    if (t?.unit === "employees") return `${int(r.value)} workers`;
     if (/tons/.test(t?.unit || "")) return `${count3(r.value)} t/yr`;
     if (/km/.test(t?.unit || "")) return `${count3(r.value)} km²`;
     return fmtValue("float", r.value);
@@ -148,7 +149,7 @@ export function mount(ctx) {
   }
 
   // --- per state ------------------------------------------------------------------------------------------------
-  const sBody = section(el, { title: "Power by state", note: "Mapped capacity per state, by type. Click a state to filter everything to it; click it again to clear." });
+  const sBody = section(el, { title: "Power by state", note: "Mapped capacity per state, by fuel. Click a state to filter everything to it; click it again to clear." });
   const stateRows = states
     .map((s, i) => ({ key: s.abbr, label: s.name, idx: i, parts: s.energy?.by_type || {}, total: s.energy?.total || 0, text: mw(s.energy?.total) }))
     .filter((r) => r.total > 0)
@@ -165,10 +166,10 @@ export function mount(ctx) {
     onClick: (x) => setState(st.state === x.row.key ? null : x.row.key, true),
   });
   const noPower = states.filter((s) => !(s.energy?.total > 0)).map((s) => s.abbr);
-  if (noPower.length) sBody.insertAdjacentHTML("beforeend", `<p class="adv-note">No mapped power site: ${esc(noPower.join(", "))}.</p>`);
+  if (noPower.length) sBody.insertAdjacentHTML("beforeend", `<p class="adv-note">No mapped power station: ${esc(noPower.join(", "))}.</p>`);
 
   // --- explainer ------------------------------------------------------------------------------------------------
-  const eBody = section(el, { title: "What the symbols mean", note: "Each resource type, the threshold a site must pass to be mapped, and where the data comes from." });
+  const eBody = section(el, { title: "What the symbols mean", note: "Each site type, the threshold a site must pass to be mapped, and where the data comes from." });
   eBody.innerHTML = groups.map((g) => `<h4 class="adv-h4">${esc(g.label)}</h4>${g.types.map((t) => {
     const ty = typeById.get(t);
     const s = nat[t] || {};
@@ -179,11 +180,11 @@ export function mount(ctx) {
       <p>${esc(ty.description)}</p><span class="src">Source: ${esc(src ? `${src.title} (${src.vintage || src.publisher})` : ty.source)}</span></div></div>`;
   }).join("")}`).join("");
 
-  el.insertAdjacentHTML("beforeend", sourcesHtml(data, ["eia_860m", "eia_coal", "msha_mines", "eia_shale_plays"], [
-    "Only sites above each type's threshold are mapped (e.g. gas plants of 1,500 MW or more, wind clustered per hex at 500 MW or more), so totals are <b>not</b> state or national capacity.",
-    "Capacity is nameplate-style net summer capacity (MW), not how much electricity a site produces: a 1,000 MW solar farm generates far less in a year than a 1,000 MW nuclear plant.",
-    "Mines are sized by employees (MSHA) or coal output (EIA); oil and gas plays by area. These units cannot be added to MW.",
-    "A site counts in the state its operator files it under; a few border sites sit in a hex another state owns.",
+  el.insertAdjacentHTML("beforeend", sourcesHtml(data, ["osm_vector"], [
+    "Only sites above each type's threshold are mapped, so the totals are <b>not</b> state or national capacity.",
+    "Capacity is nameplate capacity (MW), not how much electricity a station generates: a 1,000 MW solar farm generates far less in a year than a 1,000 MW nuclear station.",
+    "Mines are sized by their own measure (output or area) and oil and gas plays by area. These units cannot be added to MW.",
+    "The Central Electricity Authority publishes each state's installed capacity; that table is not in this build yet.",
   ]));
 
   // --- map ------------------------------------------------------------------------------------------------------

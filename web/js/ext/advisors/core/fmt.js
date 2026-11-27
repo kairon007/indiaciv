@@ -1,10 +1,11 @@
 // Number formatting for the advisor kit, built on web/js/format.js.
-// Formats follow lenses.json / districts.json: int | usd | pct (0..1 fraction) | float | minutes | years | km2 | text,
-// plus a few of our own: money (compact $), signed (signed %), lq (×1.23), mw, count, ratio (×4.2).
-import { compact, dollars, int, money, pct } from "../../../format.js";
+// Formats follow lenses.json / districts.json: int | inr | pct (0..1 fraction) | float | minutes | years | km2 | text,
+// plus a few of our own: crore (₹ crore, lakh crore for the big ones), signed (signed %), lq (×1.23), mw, count, ratio (×4.2).
+// India has no dollar amounts: every large figure is rupees, named in lakh and crore.
+import { compact, int, pct, rupees, rupeesCrore, rupeesCroreExact } from "../../../format.js";
 import { fin } from "./util.js";
 
-export { compact, dollars, int, money, pct };
+export { compact, int, pct, rupees, rupeesCrore, rupeesCroreExact };
 
 export const signedPct = (g, d = 1) => (fin(g) ? `${g >= 0 ? "+" : "−"}${Math.abs(g * 100).toFixed(d)}%` : "–");
 
@@ -22,14 +23,20 @@ export function count3(n) {
 
 export const mw = (v) => (fin(v) ? (Math.abs(v) >= 10000 ? `${(v / 1000).toFixed(v >= 1e5 ? 0 : 1)} GW` : `${int(v)} MW`) : "–");
 
+/** Rupees, in the units India counts in: crore, and lakh crore for the national totals. */
+export const crore = (n) => (n == null ? "–" : rupeesCrore(n));
+/** Rupees to the rupee (a per-capita income, a pay figure). */
+export const rupee = (n) => (n == null ? "–" : rupees(n));
+
 /** Full-ish text for a value in a given format (tables, tooltips). */
 export function fmtValue(format, v, unit) {
   if (format === "text") return v == null || v === "" ? "–" : String(v);
   if (!fin(v)) return "–";
   switch (format) {
     case "int": case "count": return Math.abs(v) >= 1e6 ? count3(v) : int(v);
-    case "usd": return Math.abs(v) >= 1e6 ? money(v) : dollars(v);
-    case "money": return money(v);
+    case "inr": return crore(v);
+    case "rupee": return rupee(v);
+    case "money": return crore(v);
     case "pct": return pct(v);
     case "signed": return signedPct(v);
     case "lq": return `×${v.toFixed(2)}`;
@@ -45,15 +52,15 @@ export function fmtValue(format, v, unit) {
   }
 }
 
-/** Compact text for a table cell, so numbers fit narrow columns: $121K, 9.4M, +2.1%, 12.3%, 4,210 km². */
+/** Compact text for a table cell, so numbers fit narrow columns: ₹2.4 lakh crore, 9.4M, +2.1%, 12.3%, 4,210 km². */
 export function fmtCell(format, v, unit) {
   if (format === "text") return v == null || v === "" ? "–" : String(v);
   if (!fin(v)) return "–";
   const a = Math.abs(v);
   switch (format) {
     case "int": case "count": return a >= 1e4 ? count3(v) : int(v);
-    case "usd": return a >= 1e4 ? `$${count3(v)}` : dollars(v);
-    case "money": return money(v);
+    case "inr": case "money": return crore(v);
+    case "rupee": return rupee(v);
     case "km2": return a >= 1e5 ? `${count3(v)} km²` : `${int(v)} km²`;
     case "float": return a >= 1e4 ? count3(v) : fmtValue(format, v, unit);
     default: return fmtValue(format, v, unit);
@@ -64,7 +71,8 @@ export function fmtCell(format, v, unit) {
 export function fmtShort(format, v) {
   if (!fin(v)) return "–";
   switch (format) {
-    case "usd": case "money": return money(v);
+    case "inr": case "money": return crore(v);
+    case "rupee": return rupee(v);
     case "pct": return `${+(v * 100).toFixed(Math.abs(v) < 0.1 && v !== 0 ? 1 : 0)}%`;
     case "signed": return `${v > 0 ? "+" : v < 0 ? "−" : ""}${+Math.abs(v * 100).toFixed(1)}%`;
     case "lq": case "ratio": return `×${+v.toFixed(1)}`;
@@ -74,10 +82,10 @@ export function fmtShort(format, v) {
   }
 }
 
-/** Parse "1.5M", "250k", "12%", "$80K", "-3%" into a number in the field's units (pct → fraction). */
+/** Parse "1.5M", "250k", "12%", "₹80,000", "-3%" into a number in the field's units (pct → fraction). */
 export function parseNum(text, format) {
   if (text == null) return null;
-  let s = String(text).trim().replace(/[,$\s]/g, "").replace(/^−/, "-");
+  let s = String(text).trim().replace(/[,₹\s]/g, "").replace(/^−/, "-");
   if (!s) return null;
   let isPct = false;
   if (s.endsWith("%")) { isPct = true; s = s.slice(0, -1); }

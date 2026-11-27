@@ -19,7 +19,6 @@ import {
   titleCard, endCard, caption, chip, lensLegend, cityPanel, caravans, routeGlow, pulseRing, vignette, darken,
   win, smooth, easeInOut, lerp, clamp01,
 } from "./overlays.js";
-import { badgeOf, cityDistricts } from "../../js/ext/cityView/city_sectors.js";
 
 export const FPS = 30;
 export const W = 1920, H = 1080;
@@ -218,12 +217,11 @@ export function buildStoryboard(stage, cfg = CONFIG) {
 
   // 5. Tile improvements: dive from the whole map into Puget Sound, then the layers come in one by one. -----------
   const sea = F.city("Seattle");
-  const infra = data.infrastructure, mil = data.military, won = data.wonders;
+  const infra = data.infrastructure, won = data.wonders;
   const IMP_T = T_CITY - T_IMP, ZI = 1.0;
   const STAGES = [
     { at: 1.05, on: { roads: true, rail: true }, chip: { icon: "t-road", label: "Interstates & railroads", sub: stripParen(infra.vintage.roads) } },
     { at: 1.75, on: { hubs: true }, chip: { icon: "d-harbor", label: `U.S.: ${infra.ports.length} ports · ${infra.airports.length} airports`, sub: "Ranked by USACE tonnage and FAA boardings" } },
-    { at: 2.45, on: { military: true }, chip: { icon: "m-army", label: `${int(mil.installations.length)} military sites nationwide`, sub: stripParen(mil.vintage.installations) } },
     { at: 3.15, on: { wonders: true }, chip: { icon: "w-landmark", label: `${won.wonders.length} wonders nationwide`, sub: "Top parks by visits, R&D universities, landmarks" } },
   ];
   const layersAt = (n) => Object.assign({}, ...STAGES.slice(0, n).map((s) => s.on));
@@ -267,14 +265,17 @@ export function buildStoryboard(stage, cfg = CONFIG) {
   const sj = F.city("San Jose");
   const cv = stage.cityView(sj.id);
   const bb = cv.model.bbox;
-  const cit = data.citizens.cities[sj.id];
-  const natW = data.citizens.national.workforce;
-  const groups = data.citizens.groups.workforce;
-  const figs = (fig) => groups.flatMap((g) => Array(fig[g.key] || 0).fill(g.key));
-  const spec = (cit.specialists || []).find((s) => s.row === "workforce" && s.ratio > 1) || null;
+  // The citizen mix comes from the census's own worker categories now; the file the US shot used is gone.
+  const cit = data.citizens?.cities?.[sj.id] || null;
+  const natW = data.citizens?.national?.workforce || null;
+  const groups = data.citizens?.groups?.workforce || [];
+  const figs = (fig) => (fig ? groups.flatMap((g) => Array(fig[g.key] || 0).fill(g.key)) : []);
+  const spec = (cit?.specialists || []).find((s) => s.row === "workforce" && s.ratio > 1) || null;
   const specLabel = spec ? groups.find((g) => g.key === spec.key)?.label : null;
-  const badge = badgeOf(data.city_sectors, sj.id);
-  const dists = cityDistricts(data.city_sectors, data.military, sj.id).slice(0, 2);
+  // India publishes no file of industry districts for its cities, so the City View has no badge and no
+  // district plaques: the shot shows the city itself.
+  const badge = null;
+  const dists = [];
   // The district's own location quotient: the same number its map plaque shows (≥ when suppressed districts make
   // it a lower bound), and the leading industry inside it by name.
   const lqLine = (d) => {
@@ -290,10 +291,10 @@ export function buildStoryboard(stage, cfg = CONFIG) {
     highlight: spec ? `Glowing: ${specLabel.toLowerCase()}` : "",
     rows: [
       { label: sj.name, figs: figs(cit.workforce.figures), hi: spec?.key, ratio: spec ? `${oneIn(spec.share)} workers` : "" },
-      { label: "India", figs: figs(natW.figures), hi: spec?.key, ratio: spec ? `${oneIn(spec.national)} workers` : "" },
+      { label: "India", figs: figs(natW?.figures), hi: spec?.key, ratio: spec ? `${oneIn(spec.national)} workers` : "" },
     ],
     districts: dists.map((d) => ({ icon: d.icon, name: d.name, line: lqLine(d) })),
-    source: `Census ${data.citizens.vintage} · BEA GDP · ${data.city_sectors.vintage}`,
+    source: `Census of India 2011 · MoSPI state domestic product`,
   };
   const CITY_T = T_TRADE - T_CITY, FLY = 1.7, CITY_IN = 0.6;
   // frame: the metro in the left part of the frame (the panel covers the right 45%)

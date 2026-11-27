@@ -1,163 +1,125 @@
-// Knowledge advisor: degrees, broadband and the Science yield.
-import { esc, fin, ratio, colorScale, robustDomain, RAMPS } from "../core/util.js";
-import { money, pct, int, count3, fmtShort } from "../core/fmt.js";
+// Knowledge advisor: India's higher education (AISHE) and the people behind it (the census's literacy figures).
+import { esc, fin, colorScale, robustDomain, RAMPS } from "../core/util.js";
+import { pct, int, count3, fmtShort } from "../core/fmt.js";
 import { barList, histogram, rampLegend } from "../core/charts.js";
 import { createTable } from "../core/table.js";
-import { createScatter } from "../core/scatter.js";
-import { section, tiles, segmented, mapPicker, frameBtn, sourcesHtml, topBy } from "../core/view.js";
+import { section, tiles, mapPicker, sourcesHtml, topBy } from "../core/view.js";
 import { rowsHighlight } from "../core/data.js";
-import { scienceLens } from "../core/lenses.js";
-
-const METRO_MIN = 250000;
+import { lensByDistrict } from "../core/lenses.js";
 
 export function mount(ctx) {
   const { app, data, el, link } = ctx;
   const n = data.nat;
   const nation = app.data.nation;
-  const { metros, districts } = data.levels;
+  const { states, cities, districts } = data.levels;
   const sci = nation.yields?.find((y) => y.key === "science");
-  const usSci = n.yields?.science;
-  const usShare = ratio(usSci, n.employed);
-  const wavg = (k) => {
-    if (!districts) return null;
-    let a = 0, w = 0;
-    for (const r of districts.rows) if (fin(r.v[k]) && fin(r.v.population)) { a += r.v[k] * r.v.population; w += r.v.population; }
-    return w ? a / w : null;
-  };
+  const institutions = sci ? n.yields?.science : null;
+
+  const litLens = app.lensById?.get("literacy");
+  const litByDistrict = lensByDistrict(litLens, districts);
+  const literacyRows = districts ? districts.rows.filter((r) => fin(litByDistrict.get(r.key))) : [];
 
   el.insertAdjacentHTML("beforeend", tiles([
-    { label: "Science workers", value: count3(usSci), sub: `${pct(usShare)} of the employed`, color: sci?.color },
-    { label: "Degree holders", value: pct(wavg("bachelors")), sub: "adults 25+, BA or higher" },
-    { label: "Broadband", value: pct(wavg("broadband")), sub: "of homes subscribe" },
+    { label: "Higher-education institutions", value: count3(institutions), sub: "AISHE 2023-24", color: sci?.color },
+    { label: "Districts with a literacy figure", value: litLens ? int(literacyRows.length) : "–", sub: litLens ? "Census of India 2011" : "not in this build" },
+    { label: "Cities on the map", value: int(cities.rows.length), sub: "urban agglomerations & metropolitan regions" },
   ]));
 
-  // --- the map: degrees by default (the scatter's x axis), or the Science yield's share by metro ----------------
+  // --- the map ------------------------------------------------------------------------------------------------
   const mapRow = document.createElement("div");
   mapRow.className = "adv-sec adv-mapsec";
   el.appendChild(mapRow);
   const picker = mapPicker(ctx, mapRow, {
-    value: districts ? "bachelors" : "science",
+    value: litLens ? "literacy" : "terrain",
     options: [
-      ...(districts ? [{ value: "bachelors", label: "Degrees", lens: () => "bachelors" }] : []),
-      { value: "science", label: "Science jobs", lens: () => scienceLens(data) },
-      ...(districts ? [{ value: "broadband", label: "Broadband", lens: () => "broadband" }] : []),
+      ...(litLens ? [{ value: "literacy", label: "Literacy", lens: () => "literacy" }] : []),
       { value: "terrain", label: "Terrain", lens: () => null },
     ],
   });
 
-  // --- science yield --------------------------------------------------------------------------------------------
-  const sBody = section(el, { title: "The Science yield", note: `${esc(sci?.description || "Workers in professional, scientific & technical services and information.")} Metros of ${count3(METRO_MIN)}+ people for the share ranking.` });
-  const sHost = document.createElement("div");
-  let mode = "share";
-  segmented(sBody, { label: "Rank by", value: mode, options: [{ value: "share", label: "Share of jobs" }, { value: "abs", label: "Most workers" }], onChange: (v) => { mode = v; drawSci(); } });
-  const sMap = document.createElement("button");
-  sMap.type = "button";
-  sMap.className = "adv-mini";
-  sMap.textContent = "Colour the map by science jobs";
-  sMap.addEventListener("click", () => picker.set("science"));
-  sBody.querySelector(".adv-seg")?.after(sMap);
-  sBody.appendChild(sHost);
-  const share = (r) => ratio(r.v.y_science, r.v.employed);
-  function drawSci() {
-    sHost.innerHTML = "";
-    const list = mode === "abs" ? topBy(metros.rows, (r) => r.v.y_science, { n: 12 }) : topBy(metros.rows, share, { n: 12, min: METRO_MIN });
-    barList(sHost, {
-      rank: true, ariaLabel: "Science leaders",
-      rows: list.map((x) => ({ key: x.r.key, label: x.r.name, sub: mode === "abs" ? pct(share(x.r)) : `×${(share(x.r) / usShare).toFixed(2)} U.S.`, value: x.v, text: mode === "abs" ? count3(x.v) : pct(x.v), color: sci?.color, row: x.r })),
-      onHover: (r) => link.hover(r ? rowsHighlight(metros, [r.row]) : null),
-      onClick: (r) => metros.focus(r.row),
-    });
-  }
-  drawSci();
+  // --- the higher-education yield -----------------------------------------------------------------------------------
+  const sBody = section(el, {
+    title: "Higher education",
+    kicker: "AISHE 2023-24",
+    note: `${esc(sci?.description || "India's higher-education institutions (AISHE).")} AISHE counts institutions, not research spending and not graduates: a university and a district institute each count once.`,
+  });
+  sBody.insertAdjacentHTML("beforeend", `<div class="adv-tiles"><div class="adv-tile"${sci?.color ? ` style="--tc:${esc(sci.color)}"` : ""}>
+    <span class="k">Institutions</span><b>${count3(institutions)}</b><span class="s">AISHE 2023-24</span></div></div>`);
+  sBody.insertAdjacentHTML("beforeend", `<p class="adv-note">AISHE publishes the institutions state by state and district by district, but this build carries only the national total, so no state is ranked here. Per-state counts arrive with the next data drop.</p>`);
 
+  // --- literacy --------------------------------------------------------------------------------------------------------
   if (!districts) {
     el.insertAdjacentHTML("beforeend", `<p class="adv-empty pad">districts.json is not built, so the district charts are missing.</p>`);
-    el.insertAdjacentHTML("beforeend", sourcesHtml(data, ["acs_1yr"], []));
+    el.insertAdjacentHTML("beforeend", sourcesHtml(data, ["aishe", "census_pca"], []));
+    return {};
+  }
+  if (!litLens || !literacyRows.length) {
+    const pBody = section(el, { title: "Literacy", note: "The Census of India's literacy figures (share of residents aged 7 and over who can read and write) are not in this build's lens set yet." });
+    pBody.insertAdjacentHTML("beforeend", `<p class="adv-empty pad">No literacy lens in this build.</p>`);
+    el.insertAdjacentHTML("beforeend", sourcesHtml(data, ["aishe", "census_pca"], [
+      "Literacy comes from the Census of India 2011: the number of people who can read and write, among residents aged 7 and over.",
+    ]));
     return {};
   }
 
-  // --- degrees vs income ----------------------------------------------------------------------------------------
-  const dBody = section(el, { title: "Degrees and income", note: "Share of adults with a bachelor's degree or more against median household income; colour = broadband. Drag to select; hover the map to find a place." });
-  const dCtl = document.createElement("div");
-  dCtl.className = "adv-row";
-  dBody.appendChild(dCtl);
-  let level = "districts";
-  segmented(dCtl, { label: "Places", value: level, options: [{ value: "districts", label: "Districts" }, { value: "metros", label: "Metros" }], onChange: (v) => { level = v; drawDeg(); } });
-  const lv = () => data.levels[level];
-  const inc = (r) => (level === "districts" ? r.v.income : r.v.median_income);
-  const bbDom = robustDomain(districts.rows.map((r) => r.v.broadband), 0.02) || [0.7, 0.95];
-  const bbColor = colorScale({ type: "seq", domain: bbDom, ramp: RAMPS.seq });
-  const scatter = createScatter(dBody, {
-    height: 300, points: [],
-    x: { label: "Adults with a degree", fmt: (v) => fmtShort("pct", v) },
-    y: { label: "Median household income", fmt: money, log: true },
-    size: { label: "Population", fmt: count3, max: 14, min: 1.4 },
-    color: (c) => bbColor(c), colorLabel: "Broadband", colorFmt: (v) => pct(v),
-    onHover: (p) => link.hover(p ? rowsHighlight(lv(), [p.row]) : null),
-    onClick: (p) => lv().focus(p.row),
-    onBrush: (set) => {
-      const sel = set ? lv().rows.filter((r) => set.has(r.key)) : [];
-      link.base(sel.length ? rowsHighlight(lv(), sel, { dim: true }) : null, { frame: sel.length > 1 });
-      selInfo.innerHTML = sel.length ? `<b>${int(sel.length)}</b> ${level} · ${count3(sel.reduce((a, r) => a + (r.v.population || 0), 0))} people ${frameBtn()}<button type="button" class="adv-mini" data-clear>Clear</button>` : "";
-    },
+  const lBody = section(el, {
+    title: "How many can read and write",
+    note: "Districts by the share of residents aged 7 and over who can read and write (Census of India 2011). Hover a bar to outline those districts; click to keep them lit.",
   });
-  dBody.insertAdjacentHTML("beforeend", rampLegend({ ramp: RAMPS.seq, domain: bbDom, fmt: (v) => fmtShort("pct", v), label: "Households with broadband" }));
-  const selInfo = document.createElement("div");
-  selInfo.className = "adv-brushinfo";
-  dBody.appendChild(selInfo);
-  const clearSel = () => { scatter.setSelected(null); link.base(null); selInfo.innerHTML = ""; };
-  selInfo.addEventListener("click", (e) => { if (e.target.closest("[data-clear]")) clearSel(); });
-  function drawDeg() {
-    clearSel();
-    const rows = lv().rows;
-    scatter.update({
-      points: rows.map((r) => ({ key: r.key, x: r.v.bachelors, y: inc(r), s: r.v.population, c: r.v.broadband, label: r.name, sub: r.sub, row: r })),
-      labels: topBy(rows, (r) => r.v.population, { n: 6 }).map((x) => x.r.key),
-    });
-  }
-  drawDeg();
-
-  // --- broadband ------------------------------------------------------------------------------------------------
-  const bBody = section(el, { title: "Who is offline", note: "Districts by the share of households with any broadband subscription (cable, fibre, DSL, satellite or a cellular data plan). Hover a bar to outline those districts." });
-  const bHost = document.createElement("div");
-  bBody.appendChild(bHost);
-  const bbHist = histogram(bHost, {
-    values: districts.rows.map((r) => ({ key: r.key, v: r.v.broadband })), bins: 30, domain: [0.5, 1], height: 120,
-    fmt: (v) => fmtShort("pct", v), unitLabel: "districts", label: "Histogram of district broadband shares",
+  const histHost = document.createElement("div");
+  lBody.appendChild(histHost);
+  const dom = robustDomain(literacyRows.map((r) => litByDistrict.get(r.key)), 0.02) || [0, 1];
+  const color = colorScale({ type: "seq", domain: dom, ramp: RAMPS.seq });
+  const hist = histogram(histHost, {
+    values: literacyRows.map((r) => ({ key: r.key, v: litByDistrict.get(r.key), w: r.v.population })), bins: 30, domain: [0, 1], height: 130,
+    fmt: (v) => fmtShort("pct", v), unitLabel: "districts", weightFmt: (w) => `${count3(w)} people`,
+    label: "Histogram of district literacy",
     colorOf: (_, t) => colorScale({ type: "seq", domain: [0, 1], ramp: RAMPS.seq })(t),
     onHover: (bin) => link.hover(bin ? rowsHighlight(districts, bin.keys.map((k) => districts.byKey.get(k)), { dim: true }) : null),
   });
-  createTable(bBody, {
-    caption: "District broadband", rank: true, maxHeight: 240, search: "Search districts",
-    rows: districts.rows.filter((r) => fin(r.v.broadband)),
+  lBody.insertAdjacentHTML("beforeend", rampLegend({ ramp: RAMPS.seq, domain: dom, fmt: (v) => fmtShort("pct", v), label: "Literacy" }));
+  createTable(lBody, {
+    caption: "Districts by literacy", rank: true, maxHeight: 240, search: "Search districts",
+    rows: literacyRows,
     columns: [
       { key: "name", label: "District", align: "l", value: (r) => r.name, html: (r) => `${esc(r.name)} <span class="sub">${esc(r.sub)}</span>` },
       { key: "population", label: "People", value: (r) => r.v.population, text: (r) => count3(r.v.population) },
-      { key: "broadband", label: "Broadband", value: (r) => r.v.broadband, text: (r) => pct(r.v.broadband), bar: { max: 1, color: "rgba(74,134,214,.4)" } },
-      { key: "bachelors", label: "Degrees", value: (r) => r.v.bachelors, text: (r) => pct(r.v.bachelors) },
+      { key: "literacy", label: "Literacy", value: (r) => litByDistrict.get(r.key), text: (r) => pct(litByDistrict.get(r.key)), bar: { max: 1, color: "rgba(74,134,214,.4)" } },
     ],
-    sort: { key: "broadband", dir: "asc" },
+    sort: { key: "literacy", dir: "desc" },
     onHover: (r) => link.hover(r ? rowsHighlight(districts, [r]) : null),
     onClick: (r) => districts.focus(r),
   });
 
-  el.insertAdjacentHTML("beforeend", sourcesHtml(data, ["acs_1yr", "acs_5yr"], [
-    "Science workers are counted where they live (ACS), not where they work, and cover whole industries (a law firm's receptionist counts; a hospital's researcher does not).",
-    `Degrees and broadband are ${esc(data.districtVintage)} district figures; metro values here are population-weighted roll-ups of their districts.`,
-    "The Science jobs map colours metro and micro areas only (grey hexes are outside them), because the yields come from 1-year ACS data that skip small places.",
-    "Broadband means any paid subscription, including a phone data plan: it measures access at home, not speed.",
+  // --- where the universities are ----------------------------------------------------------------------------------------
+  const uBody = section(el, { title: "Where the institutions are", note: "India's universities and colleges by state, as AISHE counts them. This build carries the national total only." });
+  const uHost = document.createElement("div");
+  uBody.appendChild(uHost);
+  const stList = topBy(states.rows, (r) => r.v.y_science, { n: 10 });
+  if (stList.length) {
+    barList(uHost, {
+      rank: true, ariaLabel: "Higher-education institutions by state",
+      rows: stList.map((x) => ({ key: x.r.key, label: x.r.name, value: x.v, text: count3(x.v), color: sci?.color, row: x.r })),
+      onHover: (r) => link.hover(r ? rowsHighlight(states, [r.row]) : null),
+      onClick: (r) => states.focus(r.row),
+    });
+  } else {
+    uHost.innerHTML = `<p class="adv-empty pad">AISHE's state-wise counts are not in this build: only the national total is.</p>`;
+  }
+
+  el.insertAdjacentHTML("beforeend", sourcesHtml(data, ["aishe", "census_pca", "census_pca_sub"], [
+    "Higher education counts institutions (AISHE), not research spending and not graduates: the label says so wherever the number appears.",
+    "Literacy is the Census of India 2011: residents aged 7 and over who can read and write, as a share of that age group.",
+    "The census is 2011 and there is no census after it, so no figure here describes a current year.",
     ...(data.districtsOffMap ? [`${int(data.districtsOffMap)} of the smallest districts are smaller than one hex, so selecting them outlines nothing on the map.`] : []),
   ]));
 
   return {
     onMapHover(h) {
-      const r = h.cell >= 0 ? lv().rowAtCell(h.cell) : null;
-      scatter.setHot(r ? r.key : null);
-      const c = h.cell >= 0 ? districts.rowAtCell(h.cell) : null;
-      bbHist.setHot(c ? bbHist.binOf(c.v.broadband)?.i ?? null : null);
+      const r = h.cell >= 0 ? districts.rowAtCell(h.cell) : null;
+      hist?.setHot(r ? hist.binOf(litByDistrict.get(r.key))?.i ?? null : null);
     },
     onEscape() {
-      if (scatter.selected) { clearSel(); return true; }
       return false;
     },
   };

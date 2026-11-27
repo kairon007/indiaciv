@@ -1,73 +1,54 @@
 // Hover tooltips for the map-art layers (HTML strings; every data value is escaped). Each says where the number comes
-// from and the caveat that matters for it (FAF values are model estimates; bases have no published headcount; the
-// trade arc is a drawing aid; curated landmarks are an editorial pick).
-import { esc, compact, int, pct } from "../../format.js";
-import { FORT_KINDS, fortKind, WONDER_KINDS } from "../../render/art/sites.js";
+// from and the caveat that matters for it (the trade arc is a drawing aid; curated landmarks are an editorial pick).
+import { esc, compact, int } from "../../format.js";
+import { WONDER_KINDS } from "../../render/art/sites.js";
 import { MODE_STYLE } from "../../render/art/improvements.js";
 
 const muted = (s) => `<span class="muted">${s}</span>`;
 const num = (n, d = 1) => (n == null || !Number.isFinite(n) ? "–" : compact(n));
 const sign = (x) => (x > 0 ? "+" : x < 0 ? "−" : "±");
 
-function usd(n) {
+// Rupees, in the units India counts in.
+function rupees(n) {
   if (n == null || !Number.isFinite(n)) return "–";
   const a = Math.abs(n);
-  if (a >= 1e12) return `$${(n / 1e12).toFixed(2)} trillion`;
-  if (a >= 1e9) return `$${(n / 1e9).toFixed(a >= 1e10 ? 1 : 2)} billion`;
-  if (a >= 1e6) return `$${(n / 1e6).toFixed(1)} million`;
-  return `$${int(n)}`;
+  if (a >= 1e7) return `₹${(n / 1e7).toFixed(2)} crore`;
+  if (a >= 1e5) return `₹${(n / 1e5).toFixed(2)} lakh crore`;
+  if (a >= 1e4) return `₹${(n / 1e4).toFixed(1)} thousand`;
+  return `₹${int(n)}`;
 }
 
 const HUB_NAME = { L: "Large hub", M: "Medium hub", S: "Small hub", N: "Nonhub primary airport" };
-const PORT_TYPE = { coastal: "Coastal port", great_lakes: "Great Lakes port", inland: "Inland river port" };
+const PORT_TYPE = { coastal: "Coastal port", river: "Inland river port", minor: "Minor port" };
 
 export const tips = {
   port(p, m) {
     const yr = p.year ?? "";
     const lines = [
       `<b>${esc(p.name)}</b> ${muted(`${esc(PORT_TYPE[p.type] || "Port")}, ${esc(p.state || "")}`)}`,
-      `#${esc(p.rank)} by tonnage · <b>${num(p.tons)}</b> short tons (${esc(yr)})`,
+      `#${esc(p.rank)} by tonnage · <b>${num(p.tons)}</b> tonnes${yr ? ` (${esc(yr)})` : ""}`,
     ];
     if (p.foreign != null || p.domestic != null) lines.push(`Foreign ${num(p.foreign)} · domestic ${num(p.domestic)}`);
     if (p.imports != null || p.exports != null) lines.push(`Imports ${num(p.imports)} · exports ${num(p.exports)}`);
-    lines.push(muted("USACE principal ports; placed at the port area's centre (long river ports are approximate)."));
+    lines.push(muted("Ministry of Ports, Shipping and Waterways port traffic; placed at the port area's centre."));
     return lines.join("<br>");
   },
   airport(a) {
-    const lines = [`<b>${esc(a.id)} · ${esc(a.name)}</b> ${muted(esc([a.city, a.state].filter(Boolean).join(", ")))}`];
-    lines.push(a.hub ? esc(HUB_NAME[a.hub] || a.hub) : "All-cargo airport (not a primary passenger airport)");
-    if (a.enplanements != null) {
+    const lines = [`<b>${esc(a.name || a.id)}</b> ${muted(esc([a.city, a.state].filter(Boolean).join(", ")))}`];
+    lines.push(a.hub ? esc(HUB_NAME[a.hub] || a.hub) : "All-cargo airport");
+    const pax = a.passengers ?? a.enplanements;
+    if (pax != null) {
       let ch = "";
-      if (a.enplanements_prev > 0) {
-        const r = a.enplanements / a.enplanements_prev - 1;
+      const prev = a.passengers_prev ?? a.enplanements_prev;
+      if (prev > 0) {
+        const r = pax / prev - 1;
         ch = ` (${sign(r)}${Math.abs(r * 100).toFixed(1)}% on ${a.year - 1})`;
       }
-      lines.push(`<b>${num(a.enplanements)}</b> boardings in ${esc(a.year)}${ch}`);
+      lines.push(`<b>${num(pax)}</b> passengers${a.year ? ` (${esc(a.year)})` : ""}${ch}`);
     }
-    if (a.cargo_lbs != null) lines.push(`All-cargo landed weight ${num(a.cargo_lbs)} lb`);
-    lines.push(muted("FAA CY enplanements and all-cargo data."));
+    if (a.cargo_tonnes != null) lines.push(`All-cargo landed weight ${num(a.cargo_tonnes)} t`);
+    lines.push(muted("Airports Authority of India traffic."));
     return lines.join("<br>");
-  },
-  fort(f, m) {
-    const comp = m.data.military?.components?.find((c) => c.id === f.component);
-    const name = comp?.name || FORT_KINDS[fortKind(f.component)]?.name || "Defense site";
-    const tier = { major: "Major installation", base: "Base", site: "Site" }[f.tier] || "";
-    const status = { act: "", semi: " · semi-active", care: " · caretaker status" }[f.status] ?? "";
-    const lines = [
-      `<b>${esc(f.name)}</b> ${muted(esc(f.state || ""))}`,
-      `${esc(name)}${f.joint ? " · joint base" : ""} · ${esc(tier)}${esc(status)}`,
-    ];
-    if (f.area_km2 != null) lines.push(`Boundary ${int(f.area_km2)} km²`);
-    lines.push(muted("DoD MIRTA. Sized by boundary area: no per-base headcount is published."));
-    return lines.join("<br>");
-  },
-  range(r, m) {
-    const comp = m.data.military?.components?.find((c) => c.id === r.component);
-    return [
-      `<b>${esc(r.name)}</b> ${muted(esc(r.state || ""))}`,
-      `Restricted ground · ${esc(comp?.name || "")} · ${int(r.area_km2)} km²`,
-      muted("One of the 30 largest DoD boundaries (MIRTA), drawn on the hexes it covers."),
-    ].join("<br>");
   },
   wonder(x, m) {
     const k = WONDER_KINDS[x.kind]?.name || "Wonder";
@@ -75,16 +56,15 @@ export const tips = {
     const mt = x.metrics || {};
     const lines = [`<b>${esc(x.name)}</b> ${muted(esc([x.state].filter(Boolean).join("")))}`];
     if (x.kind === "university") {
-      lines.push(`${esc(k)} · #${esc(x.rank)} by research spending`);
-      if (mt.rd_usd != null) lines.push(`R&amp;D ${usd(mt.rd_usd)} (FY${esc(mt.year)})${mt.federal_usd != null ? `, ${pct(mt.federal_usd / mt.rd_usd, 0)} federal` : ""}`);
-      if (mt.enrollment != null) lines.push(`${int(mt.enrollment)} students (12-month headcount, ${esc(mt.enrollment_year)})`);
+      lines.push(`${esc(k)} · #${esc(x.rank)} by enrolment`);
+      if (mt.enrollment != null) lines.push(`${int(mt.enrollment)} students${mt.enrollment_year ? ` (${esc(mt.enrollment_year)})` : ""}`);
     } else if (x.curated) {
       lines.push(`${esc(k)} · hand-picked (curated, not ranked by data)`);
-      if (mt.visits != null) lines.push(`${num(mt.visits)} recreation visits (${esc(mt.year)})`);
-      if (mt.designated) lines.push(`National Historic Landmark since ${esc(mt.designated)}`);
+      if (mt.visits != null) lines.push(`${num(mt.visits)} recreation visits${mt.year ? ` (${esc(mt.year)})` : ""}`);
+      if (mt.area_km2 != null) lines.push(`${int(mt.area_km2)} km²`);
     } else {
       lines.push(`${esc(k)} · #${esc(x.rank)} by visits${mt.unit_type ? ` among ${esc(mt.unit_type === "National Park" ? "National Parks" : "other park units")}` : ""}`);
-      if (mt.visits != null) lines.push(`<b>${num(mt.visits)}</b> recreation visits (${esc(mt.year)})${mt.visits_of ? ` ${muted(`(${esc(mt.visits_of)})`)}` : ""}`);
+      if (mt.visits != null) lines.push(`<b>${num(mt.visits)}</b> recreation visits${mt.year ? ` (${esc(mt.year)})` : ""}`);
       if (mt.area_km2 != null) lines.push(`${int(mt.area_km2)} km²`);
     }
     if (rule?.text) lines.push(muted(esc(rule.text)));
@@ -98,12 +78,12 @@ export const tips = {
       .map(([k, v]) => `${esc(MODE_STYLE[k]?.label || k)} ${Math.round(v * 100)}%`).join(" · ");
     const com = t.commodities?.[r.top_commodity];
     const lines = [
-      `<b>${esc(a)} ⇄ ${esc(b)}</b> ${muted(`trade route #${esc(r.rank)}`)}`,
-      `<b>${usd(r.value_musd * 1e6)}</b> of freight a year, ${num(r.tons_k * 1e3)} short tons (FAF ${esc(t.year ?? "")} estimate)`,
+      `<b>${esc(a)} ⇄ ${esc(b)}</b> ${muted(`cargo flow #${esc(r.rank)}`)}`,
+      `<b>${rupees((r.value ?? 0) * 1e7)}</b> of cargo a year, ${num(r.tonnes ?? r.tons)} tonnes${t.year ? ` (${esc(t.year)})` : ""}`,
     ];
     if (modes) lines.push(modes);
     if (com) lines.push(`Top commodity: ${esc(com)}`);
-    lines.push(muted("Both directions summed. Drawn as an arc between each zone's largest city: FAF records where freight starts and ends, not its route."));
+    lines.push(muted("India publishes no public origin–destination matrix: this is what the ports handle, not where the goods came from."));
     return lines.join("<br>");
   },
 };

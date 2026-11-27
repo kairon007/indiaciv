@@ -1,15 +1,15 @@
-// Map-art extension: tile improvements (roads, railways, ports, airports), wonders and protected land,
-// and freight trade routes, each as a static layer drawn into the cached map (nothing animates; an idle map
+// Map-art extension: tile improvements (roads, rail, ports, airports), wonders and protected land,
+// and freight cargo flows, each as a static layer drawn into the cached map (nothing animates; an idle map
 // draws no frames), with a switch in the "Map" menu.
 //
 // Data: infrastructure.json (roads, rail, ports, airports), wonders.json (sites and protected land) and
-// trade.json (freight routes), loaded eagerly by main.js right after the first frame (app.loadData returns
+// trade.json (cargo flows), loaded eagerly by main.js right after the first frame (app.loadData returns
 // the same promise). A switch is registered only once the file behind it has loaded, so the Map menu never
 // offers a layer that cannot appear, and a data build with none of those files does not install this
 // extension at all — the same pattern the advisors use for nation.json.
 //
-// There is no military layer: there is no public Indian equivalent of the US MIRTA installation file, and
-// an empty defence layer would misrepresent the data.
+// There is no military layer: India publishes no installation file to draw one from, and an empty defence
+// layer would misrepresent the data.
 //
 // Plan 3 brings the Indian roads, rail, ports, airports and wonders: the same code then installs itself
 // and shows them, with the sources named in the tooltips below.

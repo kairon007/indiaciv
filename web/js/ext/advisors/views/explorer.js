@@ -6,30 +6,24 @@ import { rampLegend, swatchLegend } from "../core/charts.js";
 import { createTable } from "../core/table.js";
 import { createScatter } from "../core/scatter.js";
 import { section, segmented, selectBox, sourcesHtml, frameBtn } from "../core/view.js";
-import { rowsHighlight, extendData } from "../core/data.js";
+import { rowsHighlight } from "../core/data.js";
 
 const DEFAULT_COLS = {
-  states: ["population", "growth", "gdp_pc", "median_income", "unemployment"],
-  metros: ["states", "population", "growth", "gdp_pc", "median_income"],
-  districts: ["state", "population", "density", "income", "poverty"],
+  states: ["population", "gdp", "per_capita", "unemployment"],
+  cities: ["states", "population", "employed", "y_food", "y_production"],
+  districts: ["state", "population", "density", "land_km2", "since"],
 };
 const DEFAULT_XY = {
-  states: { x: "median_income", y: "growth", s: "population", c: "unemployment" },
-  metros: { x: "gdp_pc", y: "growth", s: "population", c: "median_income" },
-  districts: { x: "income", y: "bachelors", s: "population", c: "density" },
+  states: { x: "per_capita", y: "population", s: "gdp", c: "unemployment" },
+  cities: { x: "population", y: "employed", s: "population", c: "" },
+  districts: { x: "density", y: "population", s: "population", c: "since" },
 };
 // Table headers: short enough for a ~60 px column (they wrap to two lines; &shy; marks where a long word may break).
 const SHORT = {
-  population: "People", gdp_pc: "GDP per person", median_income: "Income", median_rent: "Rent", unemployment: "Unemploy&shy;ment",
-  affordability: "Home ÷ income", rent_burden: "Rent ÷ income", homeownership: "Home&shy;owners", land_km2: "Land area",
-  energy_mw: "Mapped power", foreign_born: "Born abroad", median_age: "Median age", uninsured: "Unin&shy;sured", broadband: "Broad&shy;band",
-  // district lenses, military, industry districts, citizens
-  faith_tradition: "Largest tradition", amenities: "Amen&shy;ities", mhlth: "Mental distress", loneliness: "Lone&shy;liness", disasters: "Disas&shy;ters",
-  veterans_pct: "Veterans share", armed_forces: "Armed forces", armed_forces_pct: "Armed forces share", mil_active: "Active duty",
-  mil_guard_reserve: "Guard & Reserve", mil_civilian: "DoD civilians", def_spending: "Defense $", def_per_resident: "Defense $ per resident",
-  def_pct_gdp: "Defense % of GDP", installations: "Instal&shy;lations", encampment: "Garrison", city_type: "City type", n_districts: "Districts (n)",
-  qcew_jobs: "Jobs (QCEW)", qcew_pay: "Pay (QCEW)", top_industry: "Top industry", top_lq: "Top LQ", cz_median_age: "Median age (1-yr)",
-  cz_degree: "Degree (1-yr)", cz_specialist: "Top citizen", cz_drove_alone: "Drive alone", cz_transit: "Transit", cz_home: "Work from home",
+  population: "People", gdp: "GSDP", per_capita: "GSDP a head", unemployment: "Unemploy&shy;ment",
+  employed: "Workers", literacy: "Literacy", sex_ratio: "Sex ratio", land_km2: "Land area",
+  energy_mw: "Mapped power", since: "Since", crosswalk: "Crosswalk", density: "Density",
+  faith_tradition: "Largest tradition", health: "Health", disasters: "Disas&shy;ters",
 };
 const OPS = { num: [">", "≥", "<", "≤", "="], text: ["=", "contains", "≠"] };
 
@@ -40,13 +34,10 @@ const save = (s) => { try { localStorage.setItem(STORE, JSON.stringify(s)); } ca
 
 export async function mount(ctx) {
   const { app, data, el, link } = ctx;
-  // Columns from the optional files (garrisons and defense $, industry districts, citizen mixes): loaded on demand,
-  // only when the Explorer opens, and added to the levels once.
-  await extendData(data, ["military", "city_sectors", "citizens"]);
-  const avail = ["states", "metros", "districts"].filter((k) => data.levels[k]);
+  const avail = ["states", "cities", "districts"].filter((k) => data.levels[k]);
   const saved = load() || {};
   const st = {
-    level: avail.includes(ctx.params.level) ? ctx.params.level : avail.includes(saved.level) ? saved.level : "metros",
+    level: avail.includes(ctx.params.level) ? ctx.params.level : avail.includes(saved.level) ? saved.level : (avail.includes("cities") ? "cities" : avail[0]),
     cols: { ...DEFAULT_COLS, ...(saved.cols || {}) },
     xy: { ...DEFAULT_XY, ...(saved.xy || {}) },
     filters: [],
@@ -183,7 +174,7 @@ export async function mount(ctx) {
     const syncOps = () => {
       const f = L().field(fsel.value);
       ops.innerHTML = (numeric(f) ? OPS.num : OPS.text).map((o) => `<option>${esc(o)}</option>`).join("");
-      valIn.placeholder = numeric(f) ? (f.format === "pct" || f.format === "signed" ? "e.g. 25%" : f.format === "usd" || f.format === "money" ? "e.g. 80K" : "e.g. 1M") : st.level === "districts" ? "e.g. TX" : "text";
+      valIn.placeholder = numeric(f) ? (f.format === "pct" || f.format === "signed" ? "e.g. 25%" : f.format === "inr" || f.format === "money" ? "e.g. 2.5L" : "e.g. 1M") : st.level === "districts" ? "e.g. MH" : "text";
     };
     fsel.select.addEventListener("change", syncOps);
     syncOps();
@@ -352,10 +343,10 @@ export async function mount(ctx) {
     if (!lensFields.length) lensRow.innerHTML = `<span class="adv-note">No map lens for these columns: hover and brush to see places on the map.</span>`;
     fieldInfo.innerHTML = [fx, fy, fs, fc].filter((f, i, a) => f && a.indexOf(f) === i).map((f) => `<p><b>${esc(f.label)}</b>${f.unit ? ` <span class="sub">${esc(f.unit)}</span>` : ""}: ${esc(f.description || "")}</p>`).join("");
     const srcIds = [fx, fy, fs, fc].filter(Boolean).map((f) => f.source).filter(Boolean);
-    srcEl.innerHTML = sourcesHtml(data, [...srcIds, st.level === "districts" ? "acs_5yr" : "acs_1yr"], [
-      "Columns marked ≈ are population-weighted means of district values: a fair guide, not the true median of the area.",
-      `Metro and state data are ${esc(data.vintage)}; district data are ${esc(data.districtVintage)}. GDP is BEA, counted where the work is done; jobs are counted where people live.`,
-      "Alaska and Hawaii are not on the map, so they are not in the tables.",
+    srcEl.innerHTML = sourcesHtml(data, [...srcIds, st.level === "districts" ? "census_pca_sub" : "census_pca"], [
+      `State and city data are ${esc(data.vintage)}; district data are ${esc(data.districtVintage)}.`,
+      "Every demographic figure here is the Census of India 2011: there is no census after it, so no population in this build is a current one.",
+      "Money is rupees: GSDP in ₹ crore, per-capita income in ₹ per person.",
       ...(st.level === "districts" && data.districtsOffMap ? [`${int(data.districtsOffMap)} small districts are smaller than one hex: they are in the table and chart but cannot be outlined on the map.`] : []),
     ]);
   }

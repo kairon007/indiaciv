@@ -1,6 +1,6 @@
-// Citizen figures for the City View's Citizens rows: one small person (or vehicle, for the commute row) per
-// category of citizens.json. Original art: flat tokens with a bronze rim, in the spirit of a strategy game's
-// population icons, painted with Canvas 2D paths (no images).
+// Citizen figures for the City View's Citizens rows: one small person per category of the city's people.
+// Original art: flat tokens with a bronze rim, in the spirit of a strategy game's population icons, painted with
+// Canvas 2D paths (no images).
 //
 // The citizen painter in web/js/render/art/people.js wins when it loads: it is imported lazily and its
 // `drawCitizen(ctx, key, cx, cy, h, opts) → bool` is used for every key it knows (false → this module's own
@@ -8,7 +8,7 @@
 //
 //   loadPainter() → Promise<void>          try render/art/people.js once
 //   figureCanvas(row, key, cssH, dpr) → canvas   a cached canvas of one figure, cssH css px tall, 2:3 aspect
-//   CATEGORY_COLOR[row][key]                the colour a category uses in legends and the U.S. bar
+//   CATEGORY_COLOR[row][key]                the colour a category uses in legends and bars
 
 let external = null; // render/art/people.js's drawCitizen, once loaded
 let tried = null;
@@ -28,10 +28,12 @@ export function loadPainter() {
 }
 
 // Category colours (clothing / vehicle body). Picked to stay apart within a row and readable on the dark dock.
+// The keys are the art keys the painter knows.
 export const CATEGORY_COLOR = {
   workforce: {
-    executive: "#3d4f86", engineer: "#2f8fc4", scholar: "#8a5bc4", healer: "#d8dde4", service: "#d07a3a",
-    clerk: "#c9a23a", farmer: "#6c9a3a", builder: "#e0b020", maker: "#8a5a3a",
+    farmer: "#6c9a3a", builder: "#d07a3a", service: "#8a5bc4", maker: "#4a6a8a",
+    scholar: "#8a5bc4", clerk: "#c9a23a", engineer: "#2f8fc4", healer: "#d8dde4",
+    executive: "#3d4f86",
   },
   age: { child: "#7cc4e8", young: "#5fae6a", midlife: "#c08a4a", elder: "#a8a4b8" },
   commute: {

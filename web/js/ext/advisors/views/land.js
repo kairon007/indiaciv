@@ -1,10 +1,11 @@
-// Land advisor: national land cover, where each cover dominates, the states' make-up and who works the land.
-import { esc, fin, ratio } from "../core/util.js";
+// Land advisor: what covers India, the rivers that cross it, the protected land, and who works the soil.
+import { esc, fin } from "../core/util.js";
 import { pct, int, count3 } from "../core/fmt.js";
 import { shareBar, barList, donut, smallMultiples } from "../core/charts.js";
 import { createTable } from "../core/table.js";
 import { section, tiles, segmented, lensButton, sourcesHtml, topBy, frameBtn } from "../core/view.js";
 import { LAND_KEYS, LAND_LABEL, LAND_COLOR, rowsHighlight } from "../core/data.js";
+import { frameBox } from "../core/frame.js";
 
 const LENS_OF = { forest: "forest", crop: "farmland", pasture: "farmland", developed: "developed" };
 
@@ -46,7 +47,11 @@ export function mount(ctx) {
   ]));
 
   // --- composition ----------------------------------------------------------------------------------------------
-  const cBody = section(el, { title: "What covers the country", kicker: "Lower 48", note: "Share of the land in each cover type (NLCD 2021, averaged over every hex). Hover a type to light up the hexes where it is the largest cover; click to keep them lit." });
+  const cBody = section(el, {
+    title: "What covers the country",
+    kicker: "ESA WorldCover 2021",
+    note: "Share of the land in each cover type, averaged over every hex. Hover a type to light up the hexes where it is the largest cover; click to keep them lit.",
+  });
   let pinned = null;
   const parts = [...LAND_KEYS.map((k) => ({ key: k, label: LAND_LABEL[k], value: share[k], color: LAND_COLOR[k], text: pct(share[k]) })), { key: "other", label: "Other (barren rock, sand, ice)", value: other, color: "#6c6358", text: pct(other) }].sort((a, b) => (a.key === "other") - (b.key === "other") || b.value - a.value);
   const domHighlight = (k, dim = true) => (dominant.has(k) ? { cells: new Set(dominant.get(k)), dimOthers: dim, color: LAND_COLOR[k] } : null);
@@ -137,31 +142,73 @@ export function mount(ctx) {
   }
   drawShape();
 
+  // --- the rivers ------------------------------------------------------------------------------------------------
+  const rivers = (w.raw.rivers || []).map((r) => ({
+    ...r, key: r.name,
+    cells: new Set((r.pts || []).reduce((acc, v, i, arr) => {
+      if (i % 2) return acc;
+      const c = w.grid.cellAt(arr[i], arr[i + 1]);
+      if (c >= 0) acc.push(c);
+      return acc;
+    }, [])),
+  }));
+  const rBody = section(el, {
+    title: "The rivers",
+    kicker: "Natural Earth 1:50m",
+    note: "The rivers drawn on this map, longest first (the map's own ranking). Natural Earth holds them at 1:50 million, so only the great rivers appear: a river valley's smaller streams are not on this map.",
+  });
+  const riverHost = document.createElement("div");
+  rBody.appendChild(riverHost);
+  if (rivers.length) {
+    barList(riverHost, {
+      rank: true, ariaLabel: "Rivers", compact: true,
+      rows: rivers.slice(0, 20).map((r) => ({
+        key: r.key, label: r.name, value: r.rank, text: `#${r.rank}`, full: r.name,
+      })),
+      onHover: (r) => {
+        const rv = r ? rivers.find((x) => x.key === r.key) : null;
+        link.hover(rv ? { cells: rv.cells, dimOthers: true, label: rv.name } : null);
+      },
+      onClick: (r) => {
+        const rv = r ? rivers.find((x) => x.key === r.key) : null;
+        if (!rv) return;
+        const b = app.highlightBounds({ cells: rv.cells });
+        if (b) frameBox(app, b, { pad: 40 });
+      },
+    });
+  } else {
+    riverHost.innerHTML = `<p class="adv-empty pad">This build's map carries no rivers.</p>`;
+  }
+
+  // --- protected land ----------------------------------------------------------------------------------------------
+  const pBody = section(el, {
+    title: "Protected land",
+    note: "National parks, sanctuaries and the monuments the ASI protects come with the next data drop (the wonders file). Until then this build shows no protected area, rather than an empty layer of dots.",
+  });
+  pBody.insertAdjacentHTML("beforeend", `<p class="adv-empty pad">The protected-land file is not built in this build.</p>`);
+
   // --- who works the land ---------------------------------------------------------------------------------------
   const food = app.data.nation.yields?.find((y) => y.key === "food");
-  const fBody = section(el, { title: "Who works the land", note: `${esc(food?.description || "Workers in agriculture, forestry, fishing & hunting.")} Ranked by share of the employed.` });
+  const fBody = section(el, { title: "Who works the land", note: `${esc(food?.description || "Cultivators and agricultural labourers, as the Census of India 2011 counted them.")} Ranked by state.` });
   const fHost = document.createElement("div");
-  let fLevel = "states";
-  segmented(fBody, { label: "Areas", value: fLevel, options: [{ value: "states", label: "States" }, { value: "metros", label: "Metros" }], onChange: (v) => { fLevel = v; drawFood(); } });
   fBody.appendChild(fHost);
-  function drawFood() {
-    fHost.innerHTML = "";
-    const lv = data.levels[fLevel];
-    const list = topBy(lv.rows, (r) => ratio(r.v.y_food, r.v.employed), { n: 10, min: fLevel === "metros" ? 100000 : 0 });
+  const fList = topBy(states.rows, (r) => r.v.jobs?.cultivators ?? null, { n: 12 });
+  if (fList.length) {
     barList(fHost, {
-      rank: true, ariaLabel: "Farm, forestry and fishing workers",
-      rows: list.map((x) => ({ key: x.r.key, label: x.r.name, sub: `${count3(x.r.v.y_food)} workers`, value: x.v, text: pct(x.v), color: food?.color, row: x.r })),
-      onHover: (r) => link.hover(r ? rowsHighlight(lv, [r.row]) : null),
-      onClick: (r) => lv.focus(r.row),
+      rank: true, ariaLabel: "Cultivators by state",
+      rows: fList.map((x) => ({ key: x.r.key, label: x.r.name, sub: `${count3(x.r.v.jobs?.agricultural_labourers || 0)} agricultural labourers`, value: x.v, text: count3(x.v), color: food?.color, row: x.r })),
+      onHover: (r) => link.hover(r ? rowsHighlight(states, [r.row]) : null),
+      onClick: (r) => states.focus(r.row),
     });
-    if (fLevel === "metros") fHost.insertAdjacentHTML("beforeend", `<p class="adv-note">Metros of 100K+ people.</p>`);
+  } else {
+    fHost.innerHTML = `<p class="adv-empty pad">The census's main-worker categories are not in this build.</p>`;
   }
-  drawFood();
 
-  el.insertAdjacentHTML("beforeend", sourcesHtml(data, ["nlcd", "acs_1yr"], [
-    "Land cover is NLCD 2021 resampled to about 2 km, so small features (a river valley's farms, a small town) blur into their surroundings.",
-    "Grassland includes lawns and parks (NLCD developed open space); built-up counts only low to high-intensity development.",
-    "Farm workers are counted where they live (ACS) and include forestry and fishing.",
+  el.insertAdjacentHTML("beforeend", sourcesHtml(data, ["worldcover", "census_pca", "natural_earth", "india_districts"], [
+    "Land cover is ESA WorldCover 2021, sampled at 10 m and averaged over each hex, so a small feature (a river valley's farms, a town) blurs into its surroundings.",
+    "Barren rock, sand and ice are left out of the cover groups and shown as 'other'.",
+    "Farm workers are the census's own categories for 2011: cultivators and agricultural labourers.",
+    "Natural Earth holds rivers at 1:50 million: only the great rivers are on this map, and their paths are approximate.",
   ]));
 
   return {
