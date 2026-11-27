@@ -141,7 +141,6 @@ POSITION_OVERRIDES = {
     # Tamil Nadu, Kerala and Bihar
     "Thoothukkudi UA": "Thoothukudi",
     "Kancheepuram UA": "Kanchipuram",
-    "Maunath Bhanjan (NPP)": "Maunath Bhanjan",
     "Biharsharif (M Corp.)": "Bihar Sharif",
     "Bongaon (M)": "Bongaigaon",
     "Medinipur (M)": "Midnapore",
