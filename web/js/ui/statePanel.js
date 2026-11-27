@@ -1,7 +1,7 @@
 import { css } from "../color.js";
 import { esc, popShort } from "../format.js";
 import { isCapital } from "../world.js";
-import { yieldGrid, amenities, industries, gdpRow, popLine, growthSpan, showPanel } from "./infoPanel.js";
+import { yieldGrid, economy, industries, gdpRow, popLine, growthSpan, showPanel } from "./infoPanel.js";
 
 /**
  * Opens the panel for state `idx` (index into world.json states / states.json).
@@ -32,7 +32,7 @@ export function openStatePanel(idx, ctx) {
             <span class="cr-pop">${popShort(c.population)}</span><span class="cr-go" aria-hidden="true">›</span></button>`;
         })
         .join("")}</div>`
-    : `<p class="muted">This data build has no cities yet, so none are listed here.</p>`;
+    : `<p class="muted">No city in the data belongs to this state.</p>`;
 
   const hasEcon = st.population != null || st.yields;
   // The ranks come from states.json, and a rank is only shown where a yield tile carries one. Without them there
@@ -45,11 +45,11 @@ export function openStatePanel(idx, ctx) {
     stripe: css(w.stateColor[idx] || [190, 190, 190]),
     title: name,
     sub: `${esc(abbr)} · ISO 3166-2:IN`,
-    headExtra: hasEcon ? popLine(st, growthSpan(st, n)) : "",
+    headExtra: hasEcon ? popLine(st, growthSpan(st, n), nation?.year) : "",
     sections: [
       st.yields && { title: "Yields · rank among states", html: `<div class="yield-grid">${yieldGrid(nation, st.yields, st.ranks, count)}</div>` },
-      hasEcon && { title: "Amenities &amp; Housing", html: amenities(st, n) + gdpRow(st) },
-      st.jobs && { title: "Top industries · where people work", html: industries(st, nation, 8) },
+      hasEcon && { title: "Economy", html: economy(st, n) + gdpRow(st) },
+      st.jobs && { title: "Workers · where people work", html: industries(st, nation, 8) },
       { title: cities.length ? "Biggest cities" : "Cities", html: cityRows },
       !hasEcon && { title: "Data", html: `<p class="muted">State statistics are not in this data build (states.json is missing).</p>` },
     ],

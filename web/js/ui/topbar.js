@@ -3,15 +3,18 @@ import { icon, glyph } from "./icon.js";
 import { statDefs, fmtStat } from "./yieldReport.js";
 
 // The national stats are buttons: each opens its report (ui/yieldReport.js, wired in main.js).
-export function renderTopbar(nation) {
+// Every card carries the vintage of the figure it shows, so a 2011 census figure is never read
+// as a current one and a current figure is never read as a census one.
+export function renderTopbar(nation, sources = []) {
   // No nation.json in this build: there are no national figures, so the bar shows none of them. A missing figure
   // reads as missing, never as 0.
-  const items = nation ? statDefs(nation).map((d) => {
+  const items = nation ? statDefs(nation, sources).map((d) => {
     const ic = d.yield ? glyph(d.yield, 17) : icon(d.iconId, d.emoji, { size: 17 });
     const value = fmtStat(d, d.value);
-    const tip = `${d.name}: ${d.description} Click for the report.`;
+    const tip = `${d.name}: ${d.description}${d.source ? ` Source: ${d.source}.` : ""} Click for the report.`;
+    const label = `${d.name}: ${value}.${d.source ? ` ${d.source}.` : ""} Open the report`;
     return `<button type="button" class="yield" data-report="${esc(d.key)}" aria-expanded="false" aria-haspopup="dialog" aria-controls="yield-report"
-      title="${esc(tip)}" aria-label="${esc(d.name)}: ${esc(value)}. Open the report">
+      title="${esc(tip)}" aria-label="${esc(label)}">
       <span class="ico" style="color:${esc(d.color)}">${ic}</span><span style="color:${esc(d.color)}">${esc(value)}</span><span class="caret" aria-hidden="true"></span></button>`;
   }) : [];
   const el = document.getElementById("yields");
@@ -25,7 +28,12 @@ export function renderTopbar(nation) {
   const turn = document.getElementById("turn");
   // The data's vintage, not a turn: India's census is a fixed year with nothing to
   // advance to, so there is no game year to show here.
-  if (turn) turn.innerHTML = nation ? esc(nation.vintage || "") : "";
+  if (turn) {
+    turn.innerHTML = nation ? esc(nation.vintage || "") : "";
+    turn.title = nation
+      ? "The census vintage: the population and the worker figures are the Census of India's 2011 count. Each figure on this bar carries the vintage of the publisher it came from."
+      : "";
+  }
 }
 
 // Phones scroll the whole bar sideways. Mark which ends have more to show (.more-l / .more-r) so CSS can fade

@@ -4,10 +4,10 @@ import { icon } from "../ui/icon.js";
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
 const MOD = isMac ? "⌘" : "Ctrl";
 
-// Plan 1 ships the map only: there is no cities.json, lenses.json or resources.json yet, so the rows for those
-// features say so instead of listing a shortcut that does nothing. Plan 2, when the data lands, gives each of them
-// its real wording back (the city screen, the lens cycle, the resource toggle).
-const ROWS = [
+// The rows depend on what the data build ships: the city screen, the lens cycle and the resource
+// toggle each have their own shortcut, and a shortcut for a feature this build does not have is
+// not listed as if it worked.
+const ROWS = ({ hasCities, hasLenses, hasResources }) => [
   ["Move", [
     [["Drag", "←↑→↓", "WASD"], "Pan the map"],
     [["Scroll", "+", "–"], "Zoom in and out"],
@@ -16,12 +16,15 @@ const ROWS = [
     [["Minimap"], "Click or drag to jump"],
   ]],
   ["Explore", [
+    hasCities ? [["Click city"], "Open the city screen"] : [],
     [["Click land"], "Open that state"],
-    [["/", `${MOD} K`], "Search states"],
-    [[], "This data build has no cities yet.", true],
-    [[], "This data build has no lenses yet.", true],
-    [[], "The legend's scale appears with the first lens.", true],
-    [[], "This data build has no resources yet.", true],
+    [["/", `${MOD} K`], hasCities ? "Search cities and states" : "Search states"],
+    hasLenses ? [["L", "Shift L"], "Next / previous lens"] : [],
+    hasLenses ? [["Legend"], "Hover or drag the scale to show only that range"] : [],
+    hasResources ? [["R"], "Show or hide resources"] : [],
+    !hasCities ? [[], "This data build has no city data.", true] : [],
+    !hasLenses ? [[], "This data build has no lenses yet.", true] : [],
+    !hasResources ? [[], "This data build has no resources yet.", true] : [],
   ]],
   ["Panels", [
     [["?"], "This help"],
@@ -29,16 +32,17 @@ const ROWS = [
   ]],
 ];
 
-export function initHelp() {
+export function initHelp(opts = {}) {
   const modal = document.getElementById("help");
   if (!modal) return { open() {}, close() {}, get isOpen() { return false; } };
   const card = modal.querySelector(".help-card");
   let restore = null;
+  const rows = ROWS(opts);
   card.innerHTML = `
     <button class="icon-btn help-close" data-close aria-label="Close help">${icon("close", "✕", { size: 13 })}</button>
     <h2 id="help-title">${icon("help", "?", { size: 22 })}<span>Controls</span></h2>
-    <div class="help-cols">${ROWS.map(([title, rows]) => `
-      <section><h3>${title}</h3>${rows.map(([keys, what, soon]) => `
+    <div class="help-cols">${rows.map(([title, list]) => `
+      <section><h3>${title}</h3>${list.filter((r) => r.length).map(([keys, what, soon]) => `
         <div class="help-row"><span class="keys">${keys.map((k) => `<kbd>${k}</kbd>`).join("")}</span><span class="${soon ? "muted" : ""}">${what}</span></div>`).join("")}
       </section>`).join("")}</div>
     <p class="help-foot">Every number traces back to public data: open the <b>Almanac</b> for sources.

@@ -1,7 +1,7 @@
 import { css } from "../color.js";
 import { esc } from "../format.js";
 import { isCapital } from "../world.js";
-import { yieldGrid, amenities, industries, gdpRow, popLine, growthSpan, showPanel, hidePanel } from "./infoPanel.js";
+import { yieldGrid, economy, industries, gdpRow, popLine, growthSpan, showPanel, hidePanel } from "./infoPanel.js";
 
 /**
  * ctx: {w, nation, onClose, onPedia, onState(stateIndex)}
@@ -28,17 +28,17 @@ export function openCityPanel(city, ctx) {
     title: city.name,
     titleHtml: `${isCapital(city) ? `<span class="cap" title="National capital">★</span> ` : ""}${esc(city.name)}`,
     sub: `${esc(city.full || "")}${states ? `<div class="chips">${states}</div>` : ""}`,
-    headExtra: popLine(city, growth),
+    headExtra: popLine(city, growth, nation?.year),
     sections: [
       { title: "Yields", html: `<div class="yield-grid">${yieldGrid(nation, city.yields)}</div>` },
-      { title: "Amenities &amp; Housing", html: amenities(city, n) + gdpRow(city) },
-      { title: "Districts · where people work", html: industries(city, nation) },
+      { title: "Economy", html: economy(city, n) + gdpRow(city) },
+      { title: "Workers · where people work", html: industries(city, nation) },
     ],
     // Without nation.json there is no source line and no national share to compare against, so the ×N legend
     // goes too: a missing figure reads as missing, not as 0.
     foot: nation
       ? `Source: ${esc(nation.vintage || "")}${nation.gdp_vintage ? `; GDP: ${esc(nation.gdp_vintage)}` : ""}.
-      Green ×N = this industry's share of jobs is N× the country's share.`
+      Green ×N = this category's share of workers is N× the country's share.`
       : "",
     onClose: ctx.onClose,
     onPedia: ctx.onPedia,

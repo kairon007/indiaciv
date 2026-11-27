@@ -3,32 +3,34 @@
 //
 // The first half is pure data (statDefs, buildReport): plain objects from nation.json, states.json, cities.json and
 // lenses.json, no DOM, so it is easy to check from the console (`window.__app.reports`). The second half renders.
-import { compact, dollars, esc, int, money, pct, rupees, rupeesCrore, rupeesCroreExact } from "../format.js";
+import { compact, esc, int, pct, rupees, rupeesCrore, rupeesCroreExact } from "../format.js";
 import { hasIcon } from "../icons.js";
 import { icon, glyph } from "./icon.js";
-import { DISTRICT_ICON } from "./infoPanel.js";
+import { DISTRICT_ICON, WORKER_LABEL } from "./infoPanel.js";
 
 export const METRO_MIN = 250000; // metros in growth / specialisation / per-person rankings
 export const BIG_METRO_MIN = 500000; // metros in the unemployment rankings
 const TOP = 8;
-const GDP_ROWS = 8; // industries shown before "Show all"
 // A related map lens for some reports (shown only when lenses.json has it). These are related measures, not the
-// report's own total, and the button says so.
-const LENS_FOR = { population: "density", gold: "income", food: "farmland", unemployment: "poverty" };
-// The advisor dashboard (ext/advisors) that explores each report further; `industry` preselects the Economy
-// advisor's specialisation ranking. Buttons show only when the advisors extension is installed.
+// report's own total, and the button says so. The ids are this build's own lens set.
+const LENS_FOR = { population: "density", gold: "per_capita", food: "landcover", unemployment: "poverty" };
+// The advisor dashboard (ext/advisors) that explores each report further. The ids are the
+// advisors this build ships; a report whose subject has no advisor simply offers none.
 const ADVISOR_FOR = {
   population: [{ id: "people", label: "People" }],
   gold: [{ id: "economy", label: "Economy" }],
-  food: [{ id: "land", label: "Land" }, { id: "economy", label: "Economy (farming)", industry: "agriculture" }],
-  production: [{ id: "economy", label: "Economy (manufacturing)", industry: "manufacturing" }, { id: "energy", label: "Energy & Resources" }],
+  food: [{ id: "land", label: "Land" }, { id: "economy", label: "Economy" }],
+  production: [{ id: "economy", label: "Economy" }, { id: "energy", label: "Energy & Resources" }],
   science: [{ id: "knowledge", label: "Knowledge" }],
-  culture: [{ id: "economy", label: "Economy (arts)", industry: "arts" }],
-  unemployment: [{ id: "prosperity", label: "Prosperity" }],
+  culture: [{ id: "culture", label: "Culture" }],
+  unemployment: [{ id: "people", label: "People" }],
 };
 const advisorApp = () => (typeof window !== "undefined" && window.__app?.hasMode?.("advisor") ? window.__app : null);
 
 const fin = Number.isFinite;
+// The PLFS publishes the share of usually working persons as a percentage number (46.07 means
+// 46.07 per cent), not as the fraction the rate helpers expect.
+const pctNumber = (v) => `${v.toFixed(1)}%`;
 const ratio = (a, b) => (fin(a) && fin(b) && b > 0 ? a / b : null);
 export const signedPct = (g, d = 1) => (fin(g) ? `${g >= 0 ? "+" : "−"}${Math.abs(g * 100).toFixed(d)}%` : "–");
 
@@ -44,22 +46,34 @@ export function count3(n) {
   return int(n);
 }
 
-// Formats a value of a stat ("usd" → $, "inr" → ₹, "rate" → %, anything else → compact count).
+// Formats a value of a stat ("inr" → ₹ crore, "rate" → %, anything else → compact count). India's only
+// money is MoSPI's rupees; the build has no dollar figure to format.
 export function fmtStat(def, v) {
   if (!fin(v)) return "–";
-  if (def.unit === "usd") return money(v);
   if (def.unit === "inr") return rupeesCrore(v);
   if (def.unit === "rate") return pct(v);
   return compact(v);
 }
 
+// The source id of the Periodic Labour Force Survey in the sources catalog. The unemployment rate is
+// the one figure in nation.json that the PLFS speaks for, and the catalog is where the build records
+// which publisher and year a source speaks for, so the UI never has to repeat the string.
+const PLFS_SOURCE = "plfs";
+const sourceVintage = (sources, id) => sources?.find((s) => s.id === id)?.vintage || "";
+
+// The PLFS's NIC-2008 divisions are the one-letter keys of the nation's jobs map; the census's
+// worker categories are the named ones. The sector mix is the first kind.
+const NIC_DIVISION = /^[A-U]$/;
+
 // Every top-bar stat in display order: population, the yields from nation.json, unemployment.
-export function statDefs(nation) {
+// Each one carries the vintage of the figure it shows, so no card can be read as a 2011 figure
+// when it is not one (or the other way round).
+export function statDefs(nation, sources = []) {
   const n = nation?.nation || {};
   const yields = (nation?.yields || []).map((y) => ({
     key: y.key,
     label: y.label,
-    name: y.key === "gold" ? `${y.label} (GDP)` : y.label,
+    name: y.key === "gold" ? "GDP" : y.label,
     color: y.color,
     yield: y,
     unit: y.unit,
@@ -70,21 +84,25 @@ export function statDefs(nation) {
   return [
     {
       key: "population", label: "Population", name: "Population", color: "#e8dcc0", iconId: "pop", emoji: "👥", unit: "people",
-      description: "Residents.", source: nation?.vintage || "", value: n.population ?? null,
+      description: "Residents of India, counted by the Census of India in 2011.",
+      source: nation?.vintage || "", value: n.population ?? null,
     },
     ...yields,
     {
       key: "unemployment", label: "Unemployment", name: "Unemployment rate", color: "#e8dcc0", iconId: "unemployment", emoji: "😐",
-      unit: "rate", description: "Unemployed ÷ civilian labour force.", source: nation?.vintage || "", value: n.unemployment ?? null,
+      unit: "rate", description: "Unemployed as a share of the labour force, from the Periodic Labour Force Survey.",
+      source: sourceVintage(sources, PLFS_SOURCE), value: n.unemployment ?? null,
     },
   ];
 }
 
-const industryLabel = (nation, k, gdp = false) => {
-  const full = (gdp ? nation.gdp_industries?.[k] : null) || nation.industries?.[k] || (k === "government" ? "Government" : k);
+const industryLabel = (nation, k) => {
+  // A NIC-2008 division is named in the nation's industry list; a census worker category is named
+  // in the shared vocabulary; anything else falls back to its own key.
+  const full = nation.industries?.[k] || WORKER_LABEL[k] || k;
   return { label: full.replace(/\s*\(.*\)\s*$/, ""), full };
 };
-const industryIcon = (k) => (hasIcon(`i-${k}`) ? `i-${k}` : k === "government" && hasIcon("i-public_admin") ? "i-public_admin" : null);
+const industryIcon = (k) => (hasIcon(`i-${k}`) ? `i-${k}` : null);
 
 // Areas the leaderboards rank: states (index into states.json = world.json states) and metro areas.
 function areas(states, cities) {
@@ -141,10 +159,10 @@ function sorted(list, valueOf, min = 0) {
  *  boards: {note, modes: [{id, label, hint, states: [row], metros: [row]}]},   row: {rank, kind, ref, name, sub, value, text}
  *  lens: {id, name} | null}
  */
-export function buildReport(key, { nation, states, cities, lenses, lensVintage } = {}) {
+export function buildReport(key, { nation, states, cities, lenses, sources } = {}) {
   // Without nation.json there are no national figures, so there is no report: the top bar shows none either.
   if (!nation) return null;
-  const def = statDefs(nation).find((d) => d.key === key);
+  const def = statDefs(nation, sources).find((d) => d.key === key);
   if (!def) return null;
   const n = nation.nation || {};
   const { st, metros } = areas(states, cities);
@@ -157,24 +175,29 @@ export function buildReport(key, { nation, states, cities, lenses, lensVintage }
   const lensId = LENS_FOR[key];
   const lens = lensId && Array.isArray(lenses) ? lenses.find((l) => l.id === lensId) : null;
   if (lens) {
-    // The file's vintage is the census vintage only for the census lenses: the Indian census sources
-    // are census_pca, census_pca_sub, census_pca_ua and census_religion. The other lenses come from
-    // their own publishers (NITI, NFHS-5, PLFS, OSM), whose vintage lenses.json does not carry.
-    const vintage = lens.source && /^census_/i.test(lens.source) && typeof lensVintage === "string" ? lensVintage : "";
+    // A lens carries the vintage of the publisher it was built from, read from the bibliography by
+    // the source's id. (The US build's check looked for the American survey, which no Indian lens
+    // source carries, so it suppressed the vintage of every lens.) A lens whose source the
+    // bibliography does not cite has no vintage to show, and says nothing rather than the wrong one.
+    const vintage = lens.vintage || sourceVintage(sources, lens.source);
     rep.lens = { id: lens.id, name: lens.name || lens.id, unit: lens.unit || "", vintage };
   }
 
+  const plfs = sourceVintage(sources, PLFS_SOURCE);
   if (key === "population") reportPopulation(rep, n, st, metros);
-  else if (key === "unemployment") reportUnemployment(rep, n, st, metros);
-  else if (def.unit === "usd" || def.unit === "inr") reportGold(rep, nation, n, st, metros);
+  else if (key === "unemployment") reportUnemployment(rep, nation, n, st, metros, plfs);
+  else if (def.unit === "inr") reportGold(rep, nation, n, st, metros);
   else reportJobs(rep, def, nation, n, st, metros);
+  // A ranking with nothing in it is noise: the leaderboards appear only when a board has rows, so
+  // a measure this build does not publish reads as missing rather than as an empty table.
+  if (!rep.boards.modes.some((m) => m.states.length || m.metros.length)) rep.boards.modes = [];
   return rep;
 }
 
 function reportPopulation(rep, n, st, metros) {
   const yrs = Array.isArray(n.growth_years) && n.growth_years.length === 2 ? n.growth_years : null;
   const since = yrs ? ` since ${yrs[0]}` : "";
-  if (fin(n.growth)) rep.context.push(`${signedPct(n.growth)}${since} (national population estimates)`);
+  if (fin(n.growth)) rep.context.push(`${signedPct(n.growth)}${since} (Census of India)`);
   const emp = ratio(n.employed, n.population);
   if (emp != null) rep.context.push(`${compact(n.employed)} employed, ${pct(emp)} of residents`);
 
@@ -197,14 +220,19 @@ function reportPopulation(rep, n, st, metros) {
 
   rep.boards.modes = [
     { id: "abs", label: "Largest", states: rank(st, (o) => o.population), metros: rank(metros, (o) => o.population) },
-    {
-      id: "rel", label: "Fastest growing", hint: `Population change${since}; metros of ${compact(METRO_MIN)}+ people.`,
-      states: rank(st, g, { fmt: signedPct, exact: (v) => signedPct(v, 2) }), metros: rank(metros, g, { fmt: signedPct, exact: (v) => signedPct(v, 2), min: METRO_MIN }),
-    },
   ];
+  // India publishes no population series for the census's own window, so there is usually no rate
+  // to rank by. The ranking appears only when a rate exists, never as an empty table.
+  if (st.some((r) => fin(r.o.growth)) || metros.some((r) => fin(r.o.growth))) {
+    rep.boards.modes.push({
+      id: "rel", label: "Fastest growing", hint: `Population change${since}; metros of ${compact(METRO_MIN)}+ people.`,
+      states: rank(st, g, { fmt: signedPct, exact: (v) => signedPct(v, 2) }),
+      metros: rank(metros, g, { fmt: signedPct, exact: (v) => signedPct(v, 2), min: METRO_MIN }),
+    });
+  }
 }
 
-function reportUnemployment(rep, n, st, metros) {
+function reportUnemployment(rep, nation, n, st, metros, plfs) {
   const u = (o) => o.unemployment;
   if (fin(n.unemployment) && n.unemployment > 0) rep.context.push(`About 1 in ${Math.round(1 / n.unemployment)} people in the labour force is out of work`);
   const ss = sorted(st, u);
@@ -218,7 +246,24 @@ function reportUnemployment(rep, n, st, metros) {
   const sRows = spread(ss), mRows = spread(sorted(metros, u, BIG_METRO_MIN));
   if (sRows.length) groups.push({ title: rep.scope.label, rows: sRows });
   if (mRows.length) groups.push({ title: `Large metros (${compact(BIG_METRO_MIN)}+)`, rows: mRows });
-  if (groups.length) rep.breakdown = { title: "Spread", note: rep.scope.note, groups };
+  // The sector mix: the PLFS's share of usually working persons in each NIC-2008 division.
+  const mix = Object.entries(n.jobs || {})
+    .filter(([k, v]) => NIC_DIVISION.test(k) && fin(v))
+    .sort((a, b) => b[1] - a[1]);
+  if (mix.length) {
+    groups.push({
+      title: "Sector mix of work",
+      rows: mix.map(([k, v]) => {
+        const { label, full } = industryLabel(nation, k);
+        return { label, full, iconId: industryIcon(k), emoji: DISTRICT_ICON[k] || "•", value: v, text: pctNumber(v) };
+      }),
+    });
+  }
+  if (groups.length) {
+    const mixNote = `The sector mix is the PLFS's share of usually working persons in each NIC-2008 division${
+      plfs ? ` (${plfs})` : ""}.`;
+    rep.breakdown = { title: "The labour market", note: [mixNote, n.jobs_note, rep.scope.note].filter(Boolean).join(" "), groups };
+  }
 
   const hint = `Metros of ${compact(BIG_METRO_MIN)}+ people.`;
   const o = { fmt: pct, exact: (v) => pct(v, 2) };
@@ -230,36 +275,25 @@ function reportUnemployment(rep, n, st, metros) {
 
 function reportGold(rep, nation, n, st, metros) {
   const gdp = (o) => o.gdp ?? o.yields?.gold ?? null;
-  // The per-person figure. India's gold is in rupees crore, so the ratio of the two
-  // would be crore per person; the files publish the per-capita income in rupees.
-  const perCapita = (o) => (o.per_capita ?? ratio(gdp(o), o.population));
-  const inr = rep.def.unit === "inr";
-  const pp = inr ? n.per_capita : ratio(rep.total, n.population);
+  // The per-person figure. India's gold is in rupees crore, so the ratio of the two would be
+  // crore per person; the files publish the per-capita income in rupees, and a state without one
+  // gets it from its own GSDP (rupees crore → rupees per person).
+  const perCapita = (o) => (fin(o.per_capita)
+    ? o.per_capita
+    : (fin(gdp(o)) && fin(o.population) && o.population > 0 ? (gdp(o) * 1e7) / o.population : null));
+  const pp = n.per_capita;
   // GDP and population can come from different years (the GDP series can lag the population figures): say which.
   const popYear = fin(nation.year) ? nation.year : null;
   const years = n.gdp_year && popYear && n.gdp_year !== popYear ? `${n.gdp_year} GDP ÷ ${popYear} residents` : "GDP ÷ residents";
-  // The gold is in the country's own currency: rupees crore for India, dollars for the US.
-  const amount = inr ? rupeesCrore : money;
-  const exact = inr ? rupeesCroreExact : dollars;
-  if (pp != null) rep.context.push(`${inr ? rupees(pp) : money(pp)} per person (${years})`);
-  if (n.gdp_year) rep.context.push(`Year ${n.gdp_year}, current ${inr ? "prices" : "dollars"}`);
-
-  const rows = Object.entries(n.gdp_by_industry || {})
-    .filter(([, v]) => fin(v))
-    .sort((a, b) => b[1] - a[1])
-    .map(([k, v]) => {
-      const { label, full } = industryLabel(nation, k, true);
-      const s = ratio(v, rep.total);
-      return { label, full, iconId: industryIcon(k), emoji: DISTRICT_ICON[k] || "•", value: v, text: amount(v), sub: s != null ? pct(s) : "" };
-    });
-  if (rows.length) rep.breakdown = { title: "GDP by industry", groups: [{ rows }], collapseAfter: GDP_ROWS };
+  if (pp != null) rep.context.push(`${rupees(pp)} per person (${years})`);
+  if (n.gdp_year) rep.context.push(`Year ${n.gdp_year}, at current prices`);
 
   const perPerson = (o) => perCapita(o);
   rep.boards.modes = [
-    { id: "abs", label: "Largest GDP", states: rank(st, gdp, { fmt: amount, exact }), metros: rank(metros, gdp, { fmt: amount, exact }) },
+    { id: "abs", label: "Largest GDP", states: rank(st, gdp, { fmt: rupeesCrore, exact: rupeesCroreExact }), metros: rank(metros, gdp, { fmt: rupeesCrore, exact: rupeesCroreExact }) },
     {
       id: "rel", label: "Per person", hint: `${years}; metros of ${compact(METRO_MIN)}+ people.`,
-      states: rank(st, perPerson, { fmt: inr ? rupees : money, exact: inr ? rupees : dollars }), metros: rank(metros, perPerson, { fmt: inr ? rupees : money, exact: inr ? rupees : dollars, min: METRO_MIN }),
+      states: rank(st, perPerson, { fmt: rupees, exact: rupees }), metros: rank(metros, perPerson, { fmt: rupees, exact: rupees, min: METRO_MIN }),
     },
   ];
 }
@@ -273,35 +307,27 @@ function reportJobs(rep, def, nation, n, st, metros) {
   const per1k = people ? ratio(rep.total, n.population) : null;
   if (per1k != null) rep.context.push(`${Math.round(per1k * 1000)} per 1,000 residents`);
 
+  // The census's main-worker categories behind this yield.
   const inds = Array.isArray(def.yield?.industries) ? def.yield.industries : [];
-  const gdpOf = inds.map((k) => n.gdp_by_industry?.[k]);
-  if (inds.length && gdpOf.every(fin) && fin(n.gdp)) {
-    const sum = gdpOf.reduce((a, b) => a + b, 0);
-    rep.context.push(`${inds.length > 1 ? "These industries produce" : "The industry produces"} ${money(sum)} of GDP (${pct(sum / n.gdp)}${n.gdp_year ? `, ${n.gdp_year}` : ""})`);
-  }
-  // Worker counts are where people live; the GDP figures are where the work is done: credit both.
-  if (inds.some((k) => fin(n.gdp_by_industry?.[k])) && nation.gdp_vintage && nation.gdp_vintage !== rep.source) {
-    rep.source = `${rep.source ? `${rep.source} (workers); ` : ""}${nation.gdp_vintage} (GDP)`;
-  }
+  const cats = inds.map((k) => WORKER_LABEL[k] || k).join(" and ").toLowerCase();
   const rows = inds
     .map((k) => {
       const v = n.jobs?.[k];
       if (!fin(v)) return null;
       const { label, full } = industryLabel(nation, k);
       const s = ratio(v, n.employed);
-      const g = n.gdp_by_industry?.[k];
-      const sub = [s != null ? `${pct(s)} of all jobs` : "", fin(g) ? `GDP ${money(g)}` : ""].filter(Boolean).join(" · ");
+      const sub = s != null ? `${pct(s)} of all workers` : "";
       return { label, full, iconId: industryIcon(k), emoji: DISTRICT_ICON[k] || "•", value: v, text: compact(v), sub };
     })
     .filter(Boolean)
     .sort((a, b) => b.value - a.value);
-  if (rows.length) rep.breakdown = { title: "Workers by industry", note: "Employed residents, where they live.", groups: [{ rows }] };
+  if (rows.length) rep.breakdown = { title: "Workers by main-worker category", note: "Employed residents, where they live (Census of India 2011).", groups: [{ rows }] };
 
   const y = (o) => o.yields?.[key];
   const lq = (o) => (nShare ? ratio(ratio(y(o), o.employed), nShare) : null);
   const shareSub = (o) => {
     const s = ratio(y(o), o.employed);
-    return s != null ? `${pct(s)} of jobs` : "";
+    return s != null ? `${pct(s)} of workers` : "";
   };
   const fmtLq = (v) => `×${v.toFixed(2)}`;
   const exactLq = (v) => `×${v.toFixed(3)}`;
@@ -309,7 +335,7 @@ function reportJobs(rep, def, nation, n, st, metros) {
     { id: "abs", label: "Most workers", states: rank(st, y), metros: rank(metros, y) },
     {
       id: "rel", label: "Specialisation",
-      hint: `Share of the area's employed in ${def.label.toLowerCase()} jobs ÷ the country's share (${pct(nShare)}); metros of ${compact(METRO_MIN)}+ people.`,
+      hint: `Share of the area's workers in ${cats} ÷ the country's share (${pct(nShare)}); metros of ${compact(METRO_MIN)}+ people.`,
       states: rank(st, lq, { fmt: fmtLq, exact: exactLq, subOf: shareSub }), metros: rank(metros, lq, { fmt: fmtLq, exact: exactLq, subOf: shareSub, min: METRO_MIN }),
     },
   ];
@@ -366,7 +392,7 @@ function boardHtml(rows) {
 
 /**
  * Wire the top-bar buttons (rendered by topbar.js with data-report="<key>") to the dropdown #yield-report.
- * opts: {nation, states, cities, lenses (array), lensVintage, onState(index), onCity(city), onLens(lensId)}
+ * opts: {nation, states, cities, lenses (array), sources (the bibliography), onState(index), onCity(city), onLens(lensId)}
  */
 export function initYieldReports(opts) {
   const bar = document.getElementById("yields");
@@ -374,7 +400,9 @@ export function initYieldReports(opts) {
   const none = { open() {}, close() {}, toggle() {}, get isOpen() { return false; }, build: () => null };
   // No nation.json: no national figures, so no reports (the top bar shows no stat buttons either).
   if (!bar || !pop || !opts.nation) return none;
-  const data = { nation: opts.nation, states: opts.states, cities: opts.cities, lenses: opts.lenses, lensVintage: opts.lensVintage };
+  const data = {
+    nation: opts.nation, states: opts.states, cities: opts.cities, lenses: opts.lenses, sources: opts.sources,
+  };
   const cityById = new Map((opts.cities || []).map((c) => [String(c.id), c]));
   const cache = new Map();
   const build = (key) => {

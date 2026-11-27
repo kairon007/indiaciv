@@ -105,7 +105,9 @@ async function main() {
     url.schedule();
   });
   const pedia = initPedia({ world, nation, lenses: lensFile, sources: sources || [], w, resources, states });
-  const help = initHelp();
+  const help = initHelp({
+    hasCities: !!cityList.length, hasLenses: !!lensFile.lenses.length, hasResources: !!w.resources,
+  });
 
   // --- static layer cache ----------------------------------------------------------------------------------------
   // Tiles, glyphs, rivers, borders, labels and resources are rendered into an offscreen canvas covering the view
@@ -808,7 +810,10 @@ async function main() {
 
   // National reports under the top-bar stats.
   const reports = initYieldReports({
-    nation, states, cities: cityList, lenses: lensFile.lenses, lensVintage: lensFile.vintage,
+    nation, states, cities: cityList, lenses: lensFile.lenses,
+    // The bibliography: the vintage of a figure that the nation file does not name itself (the
+    // unemployment rate is the PLFS's) is read from the source it belongs to.
+    sources: sources || [],
     // A row picked from a report opens the place's panel; keyboard focus follows it there.
     onState: (idx) => { selectState(idx, { fly: true }); focusPanel(); },
     onCity: (city) => { selectCity(city, { fly: true }); focusPanel(); },
@@ -1262,7 +1267,7 @@ async function main() {
   window.__app = app;
 
   // --- go --------------------------------------------------------------------------------------------------------
-  renderTopbar(nation);
+  renderTopbar(nation, sources || []);
   resize();
   setLens(null);
   dock.render(null, null);

@@ -1,5 +1,6 @@
-// Top-bar search over the states — and over the cities once cities.json lands: prefix matches first, then
-// word-prefix, then substring; ties by population. This build ships no cities, so only the states are searchable.
+// Top-bar search over the states and the cities: prefix matches first, then word-prefix, then
+// substring; ties by population. The cities come from cities.json; without it only the states are
+// searchable, and the empty state must not offer to match a city.
 import { esc, popShort } from "../format.js";
 import { icon } from "../ui/icon.js";
 
@@ -16,9 +17,6 @@ export function initSearch(opts) {
   // The search box shrinks on small screens (down to 112px, which leaves ~48px of text): "Search states" needs
   // ~83px, so the narrow box says just "Search".
   const narrow = matchMedia("(max-width: 1120px)");
-  const setPlaceholder = () => (input.placeholder = narrow.matches ? "Search" : "Search states");
-  setPlaceholder();
-  narrow.addEventListener?.("change", setPlaceholder);
 
   const entries = [];
   for (const c of opts.cities || []) {
@@ -30,8 +28,11 @@ export function initSearch(opts) {
     entries.push({ kind: "state", index, name: s.name, n: norm(s.name), full: norm(s.abbr), abbr: (s.abbr || "").toLowerCase(),
       pop: s.population || 0, sub: "State", label: s.name });
   });
-  // This build has no cities.json, so the empty state must not offer to match a city.
+  // Without cities.json the empty state must not offer to match a city.
   const hasCities = entries.some((e) => e.kind === "city");
+  const setPlaceholder = () => (input.placeholder = narrow.matches ? "Search" : hasCities ? "Search cities and states" : "Search states");
+  setPlaceholder();
+  narrow.addEventListener?.("change", setPlaceholder);
 
   let results = [];
   let sel = -1;

@@ -39,35 +39,56 @@ export function initPedia(data) {
       <p>India is projected (Albers equal-area) and cut into ${data.world.grid.cols}×${data.world.grid.rows}
       hexes, each ${data.world.grid.radius * 2} km corner to corner. Each hex belongs to the state or union
       territory and the district under its centre. Terrain comes from elevation samples inside each hex.</p>
-      ${hasCities ? "" : `<p class="muted">This data build has no cities yet, so none are drawn on the map.</p>`}
+      ${hasCities ? "" : `<p class="muted">This data build has no city data, so none are drawn on the map.</p>`}
       <h4>Controls</h4>
       <p>Drag or arrow keys / WASD to pan · scroll, +/– or double-click to zoom · click a state to open it ·
       / or ⌘K to search · ? for all shortcuts · Esc to close.</p>
       <p>The address bar always holds a link to what you're looking at (${lenses.length ? "lens, " : ""}selection and view); use <i>Share</i> to copy it
       or to download a picture.</p>`,
     Yields: () => {
-      // Without nation.json there are no yields, no amenities and no housing figures: the page says so instead of
-      // defining measures this build cannot show.
-      if (!nation) return `${h2("y-production", "⚙️", "Yields")}<p class="muted">This data build has no nation.json yet, so the national yields are not listed.</p>`;
+      // Without nation.json there are no yields to define: the page says so instead of describing
+      // measures this build cannot show.
+      if (!nation) return `${h2("y-production", "⚙️", "Yields")}<p class="muted">This data build has no nation.json, so the national yields are not listed.</p>`;
       return `
       ${h2("y-production", "⚙️", "Yields")}
-      <p>Civilization's yields mapped onto real measures. Job-based yields count <i>residents</i> employed in an industry
-      (where workers live, not where they work). <b>Gold is GDP</b>: output per year, counted where the work is done.</p>
+      <p>Civilization's yields mapped onto India's own measures. The worker-based yields count <i>residents</i> in the
+      census's own worker categories — where the workers live, not where they work — and every one of them is the
+      <b>2011 census</b>. <b>Gold is GDP</b>: a year's output, in rupees crore.</p>
       <table>${nation.yields.map((y) => `<tr><td class="ic" style="color:${esc(y.color)}">${glyph(y, 26)}</td><td><b style="color:${esc(y.color)}">${esc(y.label)}${y.key === "gold" ? " (GDP)" : ""}</b><br>${esc(y.description)}</td></tr>`).join("")}</table>
-      <h4>Amenities &amp; housing</h4>
-      <p>Unemployment = unemployed ÷ civilian labour force. Rent ÷ income = median gross rent × 12 ÷ median household
-      income: a rough affordability signal, not a household-level burden rate.</p>`;
+      <h4>What the money is</h4>
+      <p><b>GSDP</b> is the gross state domestic product: MoSPI's state-wise figure at current prices, in rupees crore.
+      The country's total is the sum of the states' figures, so the union territories that publish no SDP of their own
+      are left out of it. <b>Per-capita income</b> is the same year's output divided by the people — and the people are
+      the <b>2011 census</b>'s, because India has published no census since. <b>Unemployment</b> is the share of the
+      labour force that is out of work, from the Periodic Labour Force Survey.</p>
+      <h4>Workers, literacy and the sector mix</h4>
+      <p>The census counts workers in its own categories — <b>cultivators</b>, <b>agricultural labourers</b>,
+      <b>household workers</b> and <b>other workers</b>, each of them either a main worker or a marginal one.
+      <b>Literacy</b> is the census's own rate, the share of the people aged seven and over who can read and write a
+      simple sentence. The <b>sector mix</b> is the Periodic Labour Force Survey's share of usually working persons in
+      each NIC-2008 division: how India's work is spread, not how its output is split.</p>
+      <p class="muted">Three things this build does not have, so it does not pretend to: there is no district GDP
+      (India publishes no district-level domestic product, so a district's gold is empty rather than an estimate);
+      there is no Military advisor (India publishes no public file of military installations to draw from, and an
+      empty defence layer would show the data rather than the country); and there is no census after 2011, so every
+      population figure here is the Census of India's 2011 count.</p>`;
     },
     States: () => `
       ${h2("terrain", "🗺️", "States")}
       <p>Click any land hex${hasCities ? " without a city" : ""} to open its state.</p>
       ${data.states ? `
-      <p>A state's numbers are the state totals and medians from the same tables as the cities${vintage ? ` (${esc(vintage)}${gdpVintage ? `; GDP from ${esc(gdpVintage)}` : ""})` : ""},
+      <p>A state's numbers are the state's own totals${vintage ? ` (${esc(vintage)}${gdpVintage ? `; GDP from ${esc(gdpVintage)}` : ""})` : ""},
       not the sum of its cities, so rural areas count too.</p>
+      <p><b>GSDP</b> is MoSPI's state-wise domestic product at current prices, in rupees crore, and
+      <b>per-capita income</b> is the same year's output per person. <b>Workers</b> are the census's own categories.
+      There is no <b>sector mix</b> for a state: MoSPI publishes the state domestic product as one total, so the split
+      by industry is not published and is left empty.</p>
       <p><b>Ranks</b> ("#3 of ${data.states.length}") compare the ${data.states.length} states and union territories; 1 is the largest.</p>
+      <p>There is no <b>population growth</b> to rank: India has published one census, and the census's own 2001–2011
+      decade has no published rate, so every state's growth is empty rather than zero.</p>
       <p>Urban regions that cross state lines are listed under every state they touch, with their
       whole-region numbers.</p>`
-        : `<p class="muted">This data build has no states.json yet, so state panels show the state's name and code only.</p>`}`,
+        : `<p class="muted">This data build has no states.json, so state panels show the state's name and code only.</p>`}`,
     Terrain: () => {
       const t = data.w?.tables || resolveTables(data.world.tables);
       const hasCover = Array.isArray(data.world.cover);
@@ -97,16 +118,25 @@ export function initPedia(data) {
       it is shown for context and not mapped in detail.</p>`;
     },
     Lenses: () => {
-      // No lenses.json in this build: there is nothing to recolour the map by, so the page does not describe the
+      // Without lenses.json there is nothing to recolour the map by, so the page does not describe the
       // mechanism (or the legend that comes with it).
-      if (!lenses.length) return `${h2("layers", "▤", "Lenses")}<p class="muted">This data build has no lenses yet, so the map cannot be recoloured by one measure.</p>`;
+      if (!lenses.length) return `${h2("layers", "▤", "Lenses")}<p class="muted">This data build has no lenses, so the map cannot be recoloured by one measure.</p>`;
       return `
       ${h2("layers", "▤", "Lenses")}
       <p>Lenses recolour the map by one measure, built from district data (${esc(data.lenses.vintage)}). Each hex is sampled
       at 7 points. A district covering some of them is assumed to cover that share of the hex. Small dense districts that no
-      sample hits are added to the hex containing their centre. Income and home
-      value are averaged over the districts in a hex, weighted by population.</p>
+      sample hits are added to the hex containing their centre. A measure published per district is averaged over the
+      districts in a hex, weighted by population.</p>
       <p>The legend shows how many hexes fall at each value. Hover or drag on it to show only that range on the map.</p>
+      <h4>Some lenses stop at the state</h4>
+      <p>NITI's SDG India Index and its multidimensional poverty index are published for the 36 states and union
+      territories and not for districts, and no district per-capita income file is published at all. Under such a lens a
+      district reads empty — it is never given its state's figure.</p>
+      <p class="muted">Some measures have no Indian equivalent at the same granularity, so their lenses were dropped
+      rather than relabelled: there is no register of veterans, no amenity index, and no count of degrees — the
+      literacy lens covers the education the census counted. What stands in their place is India's own: the
+      per-capita income lens (a different definition, and a different name, from the income lens it replaces), the
+      multidimensional poverty index and the health lens.</p>
       ${(data.lenses.groups || [{ id: null, name: "" }]).map((g) => {
         const ls = data.lenses.lenses.filter((l) => !g.id || l.group === g.id);
         if (!ls.length) return "";
@@ -137,6 +167,36 @@ export function initPedia(data) {
           <td>${esc(t.description || "")}<br><span class="muted">Source: ${esc(srcName(t.source))}</span></td>
           <td class="num">${count.get(t.id) || 0}</td></tr>`).join("")}</table>`).join("")}`;
     },
+    Advisors: () => `
+      ${h2("g-people", "👥", "Advisors")}
+      <p>The <b>Advisors</b> button in the top bar opens a council of dashboards, each on one part of the real
+      country. Hover anything to see it on the map; hover the map to find it in the charts; click to drill in.</p>
+      <table>
+        <thead><tr><th>Advisor</th><th>What it shows</th></tr></thead>
+        <tbody>
+          <tr><td><b>Economy</b></td><td>Gross state domestic product, per-capita income, and the NIC-2008 divisions India works in.</td></tr>
+          <tr><td><b>People</b></td><td>Where people live, how crowded it is, the census's worker categories, and the labour market.</td></tr>
+          <tr><td><b>Energy &amp; Resources</b></td><td>The country's power stations, mines and oil &amp; gas plays, by fuel and by state.</td></tr>
+          <tr><td><b>Knowledge</b></td><td>Higher education (AISHE) and the census's literacy figures.</td></tr>
+          <tr><td><b>Land</b></td><td>What covers the country, the states' make-up, and the rivers.</td></tr>
+          <tr><td><b>Commerce</b></td><td>The ports and airports that carry India's trade, and the cargo they handle.</td></tr>
+          <tr><td><b>Culture</b></td><td>Religious composition (Census 2011), the wonders of the land, and the disasters places endure.</td></tr>
+          <tr><td><b>Explorer</b></td><td>Slice and dice every number: any level, any columns, any chart.</td></tr>
+        </tbody>
+      </table>
+      <h4>The Military advisor is absent</h4>
+      <p>There is no Military advisor here, and there will not be one. India publishes no public file of military
+      installations that a map could draw from, and no register of troops by state or of defence spending by state.
+      An empty defence layer, or one scraped from OpenStreetMap's partial coverage, would show a map of the data
+      rather than of the country, so the advisor is left out and this note says why.</p>
+      <h4>There is no Housing advisor either</h4>
+      <p>India publishes no housing-cost or property-price figure at the district or city level, and
+      the lenses that carried them were dropped rather than relabelled. The measures that do exist — per-capita
+      income, the multidimensional poverty index, unemployment — are shown in the Economy and People advisors.</p>
+      <h4>What is missing, and why</h4>
+      <p>Two panels say "not published" rather than showing a borrowed number: a city's own output (India publishes
+      output for states, not for cities or districts) and the sector mix of a state's domestic product. The census
+      is 2011 and there is no census after it, so every population figure here is labelled 2011.</p>`,
     Sources: () => `
       ${h2("pedia", "📖", "Sources")}
       ${data.sources.map((s) => `
