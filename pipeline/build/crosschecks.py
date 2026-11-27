@@ -8,12 +8,30 @@ cities this build draws. None of them compares a file with itself.
 
     state populations sum to 1.21 billion            ±0.1 %
     district populations sum to the state total       exact
-    MoSPI GSDP sums to the national GDP              ±0.5 %
+    MoSPI GSDP sums to the nation's figure            ±0.5 % (not independent — see below)
     UA populations sum to the Census's urban total   exact (see below)
-    hex land area per district vs the 2011 area      ±2 %
+    hex land area per district vs the 2011 area      ±2 % (a national aggregate — see below)
     every district world.district names is in districts.json   exact
     every lens value is null or a finite number       exact
     no 0 written as a stand-in for unknown            exact
+
+**Two of the eight are not independent comparisons, and say so.**
+
+*The GSDP line.* MoSPI's workbook publishes a state-wise table and **no national
+row**, so there is no second, independent figure to check the sum against. This
+build's `nation.json` figure *is* the sum of the states' figures (see
+`pipeline/build/nation.py`). The line therefore checks one thing only: that
+`states.json` still agrees with the figure `nation.json` published when the
+nation file was built. That can fail — edit a state's GSDP in `states.json` and
+it does — but it is a consistency check between two of this build's own files,
+not corroboration by a publisher, and the line says so in its own text.
+
+*The area line.* The ±2 % is on the **national total**: the hexes' land against
+the Census's areas, summed. It is not a per-district guarantee and cannot be:
+a 25 km hex is about 1,624 km² and the median Indian district is about
+4,900 km², so per-district resolution is geometrically impossible. The line
+reports the per-district median deviation (about 6 %) and how many districts
+agree within ±2 %, so no reader infers a per-district guarantee from it.
 
 **Why a helper module and not a builder.** `pipeline/check.py` must not be edited
 to make a failure pass, and the house rule is that a builder validates the files it
@@ -30,7 +48,11 @@ Those two are read from the project's own `data/interim`, where the builders wro
 never a FAIL: the gate must still run on a checkout that has not processed every source.
 
 **What they run against.** These are cross-checks of *this* build's data, so they only run against it: a dataset that
-is not India's map (the unit tests' synthetic one, say) gets a NOTE and no failures.
+is not India's map (the unit tests' synthetic one, say) gets a NOTE and no failures. The guard that decides this keys
+on the **data's own content markers** — the Census's national total in `nation.json` and the map's own 640 Census-2011
+districts in `world.json` — and not on the grid's geometry, so a change of the hex grid (Plan 3 contemplates a 20 km
+one) does not switch the eight checks off. A dataset that carries this build's grid but has lost its content markers
+fails loudly instead: skipping the checks there would hide a broken build behind a NOTE.
 
 **The urban total, restated.** The Census of India counts 468 Class-I urban
 entities holding 264,745,519 people — 70 % of the 377,106,125 people it counted
@@ -64,7 +86,20 @@ HEX_AREA_FACTOR = 1.5 * math.sqrt(3)
 # This build's map: 77 × 101 hexes of 25 km. The cross-checks are about *this* build's
 # data, so they only run against it. On any other dataset — the unit tests' synthetic
 # one, say — they report a NOTE instead of failing a build that is not this one.
+# The grid is only used to tell a broken build from someone else's dataset; it is never
+# what decides whether the checks run (see `BUILD_MARKERS`).
 BUILD_GRID = {"radius": 25.0, "cols": 77, "rows": 101}
+
+# **This build's own content markers.** They are what says "this is India's 2011 census
+# map, and these are the numbers that go with it": the Census's own national total, and
+# the map's own 640 Census-2011 districts. They are content, not geometry, so a change to
+# the hex grid does not touch them and the eight checks keep running when the grid
+# changes. A dataset that keeps the grid but has lost these is *this* build with broken
+# data, and it fails loudly rather than going quiet.
+BUILD_MARKERS = {
+    "nation.json": ("the Census's own national total", 1_210_854_977),
+    "world.json": ("the map's own Census-2011 districts", 640),
+}
 
 # The figures that count people, money or land. A zero in one of them would say
 # "nothing" where the truth is "nobody published this", so the contract says null.
@@ -180,7 +215,14 @@ def _check_district_population(states: list[dict], districts: list[dict], nation
 
 
 def _check_gsdp(states: list[dict], nation: dict) -> list[tuple[str, str]]:
-    """The states' domestic product adds up to the nation's."""
+    """The states' domestic product against the nation's — which *is* the states' sum.
+
+    MoSPI's workbook publishes a state-wise table and no national row, so there is no
+    independent figure to corroborate the sum against: this build's `nation.json` figure
+    is computed from the same states (see `pipeline/build/nation.py`). The line says so,
+    and checks the one thing that can still be checked — that `states.json` still agrees
+    with the figure `nation.json` published at build time.
+    """
     money = [s for s in states if _number(s.get("gsdp"))]
     gdp = (nation.get("nation") or {}).get("gdp")
     if not money or not _number(gdp):
@@ -191,9 +233,16 @@ def _check_gsdp(states: list[dict], nation: dict) -> list[tuple[str, str]]:
     note = f"; {', '.join(str(m) for m in missing)} publish none and are left out" if missing else ""
     if abs(ratio - 1) > GSDP_TOLERANCE:
         return [("FAIL", f"states.json: the {len(money)} states' domestic product sums to {total:,.0f} rupees "
-                        f"crore against the nation's {gdp:,.0f} — {_pct(ratio - 1)} (tolerance ±{GSDP_TOLERANCE:.1%})")]
-    return [("PASS", f"states.json: the {len(money)} states' domestic product sums to {total:,.0f} rupees crore "
-                     f"against the nation's {gdp:,.0f} — {_pct(ratio - 1)} (tolerance ±{GSDP_TOLERANCE:.1%}){note}")]
+                        f"crore, which no longer agrees with the nation's {gdp:,.0f} — {_pct(ratio - 1)} "
+                        f"(tolerance ±{GSDP_TOLERANCE:.1%}). The nation's figure is the states' sum by "
+                        f"construction, so this is states.json disagreeing with nation.json, not a "
+                        f"disagreement with a publisher{note}")]
+    return [("PASS", f"states.json: the nation's {gdp:,.0f} rupees crore is what the {len(money)} states' "
+                     f"domestic product sums to — there is no independent national total in this build to "
+                     f"corroborate it (MoSPI's workbook publishes none), so this line only checks that "
+                     f"states.json still agrees with the figure nation.json published at build time: "
+                     f"{total:,.0f} against {gdp:,.0f} ({_pct(ratio - 1)}, tolerance "
+                     f"±{GSDP_TOLERANCE:.1%}){note}")]
 
 
 def _check_cities(cities: list[dict]) -> list[tuple[str, str]]:
@@ -284,16 +333,18 @@ def _check_area(world: dict, interim: dict | None) -> list[tuple[str, str]]:
     ratio = measured / published
     if abs(ratio - 1) > AREA_TOLERANCE:
         return [("FAIL", f"world.json: the hexes give the districts {measured:,.0f} km² of land against the "
-                        f"Census's {published:,.0f} km² — {_pct(ratio - 1)} (tolerance ±{AREA_TOLERANCE:.1%})")]
+                        f"Census's {published:,.0f} km² — {_pct(ratio - 1)} (tolerance ±{AREA_TOLERANCE:.1%}; "
+                        f"the tolerance is on the national total, not on each district)")]
     within = sum(1 for d in deviations if d <= AREA_TOLERANCE)
     median = sorted(deviations)[len(deviations) // 2] if deviations else 0.0
     placed_note = (f"; the {len(placed)} districts the grid cannot resolve are left out of both sides"
                    if placed else "")
     return [("PASS", f"world.json: the hexes give the districts {measured:,.0f} km² of land against the "
                      f"Census's {published:,.0f} km² — {_pct(ratio - 1)} (tolerance ±{AREA_TOLERANCE:.1%}); "
-                     f"per district the median deviation is {median:.1%}, and {within} of {len(deviations)} "
-                     f"districts agree within {AREA_TOLERANCE:.0%} — a {radius:.0f} km hex cannot resolve "
-                     f"a district smaller than itself{placed_note}")]
+                     f"the tolerance is on the national total, not on each district — per district the "
+                     f"median deviation is {median:.1%} and {within} of {len(deviations)} districts agree "
+                     f"within {AREA_TOLERANCE:.0%} — a {radius:.0f} km hex cannot resolve a district smaller "
+                     f"than itself{placed_note}")]
 
 
 def _check_district_refs(world: dict, districts: list[dict], crosswalk: dict) -> list[tuple[str, str]]:
@@ -376,22 +427,48 @@ def _check_no_zero_stand_in(world: dict, states: list[dict], districts: list[dic
 # ---------------------------------------------------------------- the gate's lines
 
 
+def _missing_markers(world: dict, nation: dict) -> list[str]:
+    """This build's content markers that the data does not carry.
+
+    The markers are the Census's own national total and the map's own 640 Census-2011
+    districts: content, not geometry. A dataset that carries neither is somebody else's
+    (the unit tests' synthetic one, say); a dataset that carries one of them and has
+    lost the other is this build with broken data.
+    """
+    missing = []
+    if (nation.get("nation") or {}).get("population") != BUILD_MARKERS["nation.json"][1]:
+        missing.append(f"{BUILD_MARKERS['nation.json'][0]} in nation.json")
+    if len(world.get("districts") or []) != BUILD_MARKERS["world.json"][1]:
+        missing.append(f"{BUILD_MARKERS['world.json'][0]} in world.json")
+    return missing
+
+
 def check(web_dir) -> list[tuple[str, str]]:
     """Plan 2's cross-checks, as gate lines. A missing file is a NOTE, never a FAIL."""
     web_dir = Path(web_dir)
     world = _read(web_dir / "world.json") or {}
-    grid = world.get("grid") or {}
-    if any(grid.get(k) != v for k, v in BUILD_GRID.items()):
-        # The cross-checks are about this build's data; another dataset is not it.
-        return [("NOTE", "the cross-checks are about this build's data (India's 2011 census map, 77 × 101 "
-                         "hexes of 25 km); this dataset is not it, so they are skipped")]
+    nation = _read(web_dir / "nation.json") or {}
+    missing = _missing_markers(world, nation)
+    if missing:
+        grid = world.get("grid") or {}
+        this_grid = not any(grid.get(k) != v for k, v in BUILD_GRID.items())
+        if this_grid or len(missing) < len(BUILD_MARKERS):
+            # This build's map, with data that no longer matches it. Skip the checks here
+            # and the build would look green while eight cross-checks never ran.
+            return [("FAIL", f"world.json is this build's {BUILD_GRID['cols']} × {BUILD_GRID['rows']} grid of "
+                             f"{BUILD_GRID['radius']:.0f} km hexes, but the data does not carry "
+                             f"{' or '.join(missing)} — the eight cross-checks cannot run, and skipping them "
+                             f"would hide a broken build behind a note")]
+        # Another dataset: not this build's data, so the checks do not apply to it.
+        return [("NOTE", "the cross-checks are about this build's data (the Census of India's 2011 map: its "
+                         "own national total and its own 640 Census-2011 districts); this dataset carries "
+                         "neither, so they are skipped")]
     states_doc = _read(web_dir / "states.json")
     states = states_doc if isinstance(states_doc, list) else []
     districts_doc = _read(web_dir / "districts.json") or {}
     districts = _rows(districts_doc)
     cities_doc = _read(web_dir / "cities.json")
     cities = cities_doc if isinstance(cities_doc, list) else []
-    nation = _read(web_dir / "nation.json") or {}
     lenses = _read(web_dir / "lenses.json") or {}
 
     out: list[tuple[str, str]] = []

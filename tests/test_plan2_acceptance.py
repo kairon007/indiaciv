@@ -124,6 +124,92 @@ class CrossCheckFailsOnBrokenDataTest(unittest.TestCase):
         self.assertTrue(any(lv == "NOTE" for lv, _ in lines))
 
 
+class CrossCheckGuardTest(unittest.TestCase):
+    """The eight checks key on the data's content, not on the grid's geometry.
+
+    The guard used to be the grid itself, so a change to the hex grid switched all eight
+    cross-checks off and the gate still exited 0. It now keys on the data's own content
+    markers, and a build that has lost them fails loudly instead of going quiet.
+    """
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="indiaciv-crosscheck-guard-"))
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        for name in ("world.json", "districts.json", "states.json", "nation.json",
+                     "cities.json", "lenses.json"):
+            shutil.copy(WEB_DATA / name, self.dir / name)
+
+    def write(self, name, doc):
+        (self.dir / name).write_text(json.dumps(doc))
+
+    def test_a_changed_grid_does_not_switch_the_checks_off(self):
+        """Plan 3 contemplates a 20 km grid; the checks must still run against it."""
+        world = read("world.json")
+        world["grid"]["radius"] = 26.0
+        self.write("world.json", world)
+        lines = crosschecks.check(self.dir)
+        self.assertFalse([m for lv, m in lines if lv == "NOTE" and "skipped" in m],
+                         "a changed grid must not skip the cross-checks")
+        self.assertTrue([m for lv, m in lines if lv == "FAIL" and "km² of land" in m],
+                        "a grid whose hexes no longer measure the Census's areas must fail the area check")
+        self.assertGreater(len(lines), 5, "the eight checks must still run against a changed grid")
+
+    def test_this_builds_grid_without_its_data_fails_loudly(self):
+        """The data is broken but the grid is this build's: that is a FAIL, not a NOTE."""
+        nation = read("nation.json")
+        nation["nation"]["population"] = None
+        self.write("nation.json", nation)
+        lines = crosschecks.check(self.dir)
+        fails = [m for lv, m in lines if lv == "FAIL"]
+        self.assertTrue(fails, "a build that lost the census's national total must fail, not go quiet")
+        self.assertTrue(any("cannot run" in m for m in fails), fails)
+
+    def test_another_datasets_grid_and_data_are_a_note(self):
+        """Somebody else's data: the checks do not apply to it, so they say so and stop."""
+        world = read("world.json")
+        world["grid"] = {"radius": 25.0, "cols": 3, "rows": 2}
+        world["districts"] = []
+        self.write("world.json", world)
+        nation = read("nation.json")
+        nation["nation"]["population"] = 1000
+        self.write("nation.json", nation)
+        lines = crosschecks.check(self.dir)
+        self.assertEqual([m for lv, m in lines if lv == "FAIL"], [])
+        self.assertTrue([m for lv, m in lines if lv == "NOTE" and "skipped" in m], lines)
+
+
+class CrossCheckLabelsTest(unittest.TestCase):
+    """A line has to say what it is: two of the eight are not independent comparisons."""
+
+    def line(self, needle):
+        text = " ".join(m for lv, m in crosschecks.check(WEB_DATA) if needle in m)
+        self.assertTrue(text, f"the gate must carry a line about {needle!r}")
+        return text
+
+    def test_the_gsdp_line_says_it_is_the_states_own_sum(self):
+        text = self.line("domestic product")
+        self.assertIn("no independent national total", text)
+        self.assertIn("is what the", text)
+
+    def test_the_area_line_says_the_tolerance_is_a_national_aggregate(self):
+        text = self.line("km² of land")
+        self.assertIn("the tolerance is on the national total, not on each district", text)
+
+    def test_the_gsdp_line_can_still_fail(self):
+        """It is a consistency check between two of this build's own files, and it can fail."""
+        with tempfile.TemporaryDirectory() as tmp:
+            wd = Path(tmp)
+            for name in ("world.json", "districts.json", "states.json", "nation.json",
+                         "cities.json", "lenses.json"):
+                shutil.copy(WEB_DATA / name, wd / name)
+            states = read("states.json")
+            biggest = max(states, key=lambda s: s.get("gsdp") or 0)
+            biggest["gsdp"] = biggest["gsdp"] * 1.2
+            (wd / "states.json").write_text(json.dumps(states))
+            fails = [m for lv, m in crosschecks.check(wd) if lv == "FAIL"]
+            self.assertTrue(any("domestic product" in m for m in fails), fails)
+
+
 class DistrictsGateTest(unittest.TestCase):
     """The districts gate is bidirectional: every map district resolves, and every row is reachable."""
 
