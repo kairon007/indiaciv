@@ -2,6 +2,11 @@
 
 Also saves interim "_world" (grid + projection + per-cell state/district/water/cover)
 so the other builders can drop their data onto the same hexes.
+
+The districts are the Census 2011 ones the map is cut from, but they carry the
+people their hexes hold: today's districts are the ones that inherited their
+tehsils, so the district crosswalk (published with districts.json) says which of
+them cover each map district, and each carries its reconstructed 2011 population.
 """
 
 from __future__ import annotations
@@ -15,9 +20,10 @@ from ..core.geo import MapProjection, Shape, ShapeIndex
 from ..core.hexgrid import SQRT3, HexGrid
 from ..core.store import decode_grid, load_interim, save_interim, write_web
 from . import india_cover
+from .districts import spherical_area_km2
 
-REQUIRES = ["india_boundaries", "india_districts", "natural_earth", "etopo",
-            "osm_vector_landuse", "osm_vector_natural", "worldcover"]
+REQUIRES = ["india_boundaries", "india_districts", "census_pca", "_districts",
+            "natural_earth", "etopo", "osm_vector_landuse", "osm_vector_natural", "worldcover"]
 PRODUCES = ["_world", "world.json"]
 
 HEX_RADIUS_KM = 25.0
@@ -81,6 +87,19 @@ COVER_NOTE = (
     "appears as small field boundaries, so a hex can read as forest where it is really farmland; "
     "scrub, pasture and wetland are patchy and often absent. Foreign hexes (Pakistan, Nepal, "
     "China, ...) carry no cover."
+)
+
+DISTRICT_NOTE = (
+    "The map is cut on the Census 2011 districts (640 of them; the far north of Jammu & Kashmir, "
+    "which the census could not enumerate, is not one of them). The population a district's hexes "
+    "hold is the sum of today's districts that inherited its tehsils, each with its population "
+    "reconstructed from the Census of India's basic population figures 2011 and reconciled to "
+    "today's districts through the Local Government Directory 2024 (see districts.json). Where "
+    "today's districts cover more than one 2011 district, each of those districts carries the whole "
+    "of today's district, so the map's districts add up to more than the Census national total; "
+    "`population_2011` is what the Census published for the 2011 district itself, and the two "
+    "differ exactly where a district is shared. The area is computed from the district's own "
+    "polygon, not a District Census Handbook figure."
 )
 
 
@@ -291,6 +310,48 @@ class _WorldCoverIndex:
         return india_cover.WORLDCOVER_CLASS.get(self.raw[row * self.cols + col]) or 0
 
 
+# --- district populations ---------------------------------------------------------------------
+# The map is cut on the Census 2011 districts, but the people in those hexes are counted by
+# today's districts: the crosswalk says which of them inherited each 2011 district's tehsils.
+# So a district's population is the sum of the current districts that cover it, each with its
+# reconstructed 2011 population — the figure for the area the hexes cover. The Census's own
+# figure for the 2011 district travels beside it as `population_2011`, and where the two
+# differ the difference is printed: a district shared with another has no single honest
+# number, and averaging it away would hide it.
+
+
+def _is_number(value) -> bool:
+    """True for a finite number, the way the gate counts one (a bool is not a number)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def district_people(districts, current, reverse, published) -> dict:
+    """The map's districts, with the people their hexes hold and the Census's own figure.
+
+    `population` is the sum of the current districts the crosswalk's reverse maps the
+    district to — today's districts are the ones that inherited its tehsils, so this is
+    the population of the area the hexes cover. `population_2011` is what the Census
+    published for the 2011 district itself, and `area_km2` is the area of its polygon.
+
+    A district whose people cannot be assembled — a current district with no
+    reconstructed population, or no current district at all — keeps a null population.
+    It is never 0.
+    """
+    out = {}
+    for district in districts:
+        successors = reverse.get(district["code"], [])
+        populations = [current.get(code, {}).get("population") for code in successors]
+        people = sum(populations) if successors and all(p is not None for p in populations) else None
+        published_people = published.get(district.get("censuscode"))
+        area = spherical_area_km2(district["rings"])
+        out[district["code"]] = {
+            "area_km2": round(area, 1) if area is not None else None,
+            "population": people,
+            "population_2011": published_people if isinstance(published_people, int) else None,
+        }
+    return out
+
+
 def build() -> None:
     bounds = load_interim("india_boundaries")
     districts_src = load_interim("india_districts")
@@ -302,6 +363,16 @@ def build() -> None:
     # Both interims are already in their published order: states by name, districts by code.
     states = bounds["states"]
     districts = districts_src["districts"]
+
+    # The people of those districts. The map is cut on the 2011 polygons, but today's
+    # districts are the ones that inherited their tehsils, so the crosswalk says which of
+    # them cover each map district; the Census's own figures come from the primary census
+    # abstract, keyed by the national district code.
+    table = load_interim("_districts")
+    current = {row["district_code"]: row for row in table["districts"]}
+    reverse = table["crosswalk"]["reverse"]
+    published = {row["code"]: row["population"] for row in load_interim("census_pca")["districts"]}
+    people = district_people(districts, current, reverse, published)
 
     # Projection: fit India with a margin.
     probe = MapProjection(0, 0, 0)
@@ -621,12 +692,33 @@ def build() -> None:
         "water": WATER_TABLE,
         "relief": RELIEF_TABLE,
         "cover": cover_table,
-        "notes": {"water": WATER_NOTE, "relief": RELIEF_NOTE, "cover": COVER_NOTE},
+        "notes": {"water": WATER_NOTE, "relief": RELIEF_NOTE, "cover": COVER_NOTE,
+                  "districts": DISTRICT_NOTE},
     }
     states_out = [{"code": s["code"], "abbr": s["abbr"], "name": s["name"], "since": s["since"]} for s in states]
+
+    # A district shared with another carries the whole of today's district, so its people
+    # and the Census's figure for the 2011 district differ. The difference is printed for
+    # every district it touches, never averaged away.
+    differing = [x for x in districts
+                 if people[x["code"]]["population"] is not None
+                 and people[x["code"]]["population_2011"] is not None
+                 and people[x["code"]]["population"] != people[x["code"]]["population_2011"]]
+    for x in differing:
+        row = people[x["code"]]
+        print(f"    ~ {x['code']} {x['name']}: {row['population']:,} people on the map against "
+              f"{row['population_2011']:,} published for the 2011 district "
+              f"(difference {row['population'] - row['population_2011']:+,})")
+    without = sum(1 for x in districts if people[x["code"]]["population"] is None)
+    print(f"    {len(differing)} of {len(districts)} districts differ from their published 2011 figure; "
+          f"{without} without a population")
+    print(f"    {sum(people[x['code']]['population'] or 0 for x in districts):,} people on the map "
+          f"against {sum(people[x['code']]['population_2011'] or 0 for x in districts):,} published "
+          f"for the 2011 districts")
+
     districts_out = [
         {"code": x["code"], "district_code": x["code"], "name": x["name"], "state_code": x["state_code"],
-         "since": None, "area_km2": None, "population": None}
+         "since": None, **people[x["code"]]}
         for x in districts
     ]
     write_web(
@@ -694,9 +786,23 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
         ice = sum(1 for i in covered if world["cover"][i] == COVER_ID["ice"])
         mix += (f"; {barren + ice} of those hexes are barren ({barren}) or ice ({ice}): those two "
                 f"classes carry no pct group, so the shares leave them out")
+    # The district populations the conservation check reads: the same numbers check.py's
+    # district_population() takes from these rows, and the Census's own figures beside them.
+    rows = [row for row in world["districts"] if isinstance(row, dict)]
+    people = [row for row in rows if _is_number(row.get("population"))]
+    total = sum(row["population"] for row in people)
+    published_total = sum(row["population_2011"] for row in rows if _is_number(row.get("population_2011")))
+    if people:
+        published_note = (f"; the Census published {published_total:,} for the 2011 districts themselves, and "
+                          f"{len(rows) - len(people)} district(s) carry no population") if published_total else ""
+        district_line = ("PASS", f"world.json: {len(people)} of {len(rows)} districts carry a 2011 census "
+                                f"population — {total:,} people in all{published_note}")
+    else:
+        district_line = ("NOTE", "world.json: no district carries a 2011 census population yet")
     return [
         ("PASS", f"world.json: {len(world['states'])} states, {len(world['districts'])} districts, "
                  f"{sum(1 for o in owner if o >= 0)} Indian land hexes"),
+        district_line,
         ("NOTE", f"world.json: {len(seen)} districts own at least one hex "
                  f"(of {len(world['districts'])}); mean {hex_km2:.0f} km² per hex"),
         ("NOTE", f"world.json: land cover over the {len(covered)} hexes that have one — {mix}"),
